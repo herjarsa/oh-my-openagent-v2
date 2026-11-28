@@ -69,6 +69,7 @@ export interface AutoSlashCommandHookOptions {
   skills?: LoadedSkill[]
   pluginsEnabled?: boolean
   enabledPluginsOverride?: Record<string, boolean>
+  eccProfiles?: readonly string[]
   directory?: string
 }
 
@@ -77,6 +78,7 @@ export function createAutoSlashCommandHook(options?: AutoSlashCommandHookOptions
     skills: options?.skills,
     pluginsEnabled: options?.pluginsEnabled,
     enabledPluginsOverride: options?.enabledPluginsOverride,
+    eccProfiles: options?.eccProfiles,
     directory: options?.directory,
   }
   const sessionProcessedCommands = createProcessedCommandStore()

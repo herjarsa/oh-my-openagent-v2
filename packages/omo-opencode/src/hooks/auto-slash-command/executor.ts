@@ -48,6 +48,8 @@ export interface ExecutorOptions {
   skills?: LoadedSkill[]
   pluginsEnabled?: boolean
   enabledPluginsOverride?: Record<string, boolean>
+  /** ECC skill profiles; an explicit empty array disables the vendored ECC commands. */
+  eccProfiles?: readonly string[]
   agent?: string
   directory?: string
   sessionID?: string
@@ -58,6 +60,7 @@ async function discoverAllCommands(options?: ExecutorOptions): Promise<CommandIn
   const discoveredCommands = commandDiscovery.discoverCommandsSync(options?.directory ?? process.cwd(), {
     pluginsEnabled: options?.pluginsEnabled,
     enabledPluginsOverride: options?.enabledPluginsOverride,
+    eccProfiles: options?.eccProfiles,
   })
 
   const skills = options?.skills ?? await discoverAllSkills()

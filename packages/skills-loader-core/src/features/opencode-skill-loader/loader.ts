@@ -177,6 +177,15 @@ export function resolveEccProfiles(profiles?: readonly string[]): string[] {
   return [...profiles]
 }
 
+/**
+ * Whether the vendored ECC surface is active at all. Skills, rules, guards,
+ * commands and agents all hang off this one switch, so an explicit empty
+ * profile list turns ECC off completely instead of only muting skills.
+ */
+export function isEccEnabled(profiles?: readonly string[]): boolean {
+  return resolveEccProfiles(profiles).length > 0
+}
+
 export async function discoverEccSkills(
   profiles?: string[],
   disabledSkills?: Set<string>,

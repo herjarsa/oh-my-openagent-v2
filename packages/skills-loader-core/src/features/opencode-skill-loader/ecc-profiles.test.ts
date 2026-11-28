@@ -5,6 +5,7 @@ import {
   ECC_PROFILES,
   discoverEccSkills,
   eccRulesRootPath,
+  isEccEnabled,
   resolveEccProfiles,
 } from "./loader"
 
@@ -26,6 +27,18 @@ describe("resolveEccProfiles", () => {
     // and explicit profiles pass through untouched
     expect(resolveEccProfiles(["all"])).toEqual(["all"])
     expect(resolveEccProfiles(["core", "all"])).toEqual(["core", "all"])
+  })
+})
+
+describe("isEccEnabled", () => {
+  test("is on by default and off only for an explicit empty list", () => {
+    // given no configuration
+    // when then the core default keeps ECC on
+    expect(isEccEnabled(undefined)).toBe(true)
+    expect(isEccEnabled(["core"])).toBe(true)
+    expect(isEccEnabled(["all"])).toBe(true)
+    // and an explicit empty array turns the whole surface off
+    expect(isEccEnabled([])).toBe(false)
   })
 })
 
