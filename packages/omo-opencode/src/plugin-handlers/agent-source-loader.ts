@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { eccAgentsRootPath } from "@oh-my-opencode/skills-loader-core";
+import { eccAgentsRootPath, isEccEnabled } from "@oh-my-opencode/skills-loader-core";
 import {
   loadAgentDefinitions,
   loadOpencodeGlobalAgents,
@@ -66,9 +66,9 @@ export function loadAgentSources(params: ApplyAgentConfigParams): AgentSources {
   const pluginAgents = migratePluginAgents(params.pluginComponents.agents);
   const opencodeConfigAgents = readOpencodeConfigAgents(params.ctx.directory);
 
-  // Load vendored ECC agents (off-switch via disabled_agents filter by name)
+  // Load vendored ECC agents (off-switch via ecc_profiles: [] or disabled_agents)
   let eccAgents: AgentSourceMap = {}
-  const eccDir = eccAgentsRootPath()
+  const eccDir = isEccEnabled(params.pluginConfig.ecc_profiles) ? eccAgentsRootPath() : undefined
   if (eccDir && existsSync(eccDir)) {
     const eccPaths = readdirSync(eccDir)
       .filter((f) => f.toLowerCase().endsWith(".md"))

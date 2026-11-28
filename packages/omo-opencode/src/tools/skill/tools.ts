@@ -71,6 +71,7 @@ export function createSkillTool(options: SkillLoadOptions): ToolDefinition {
     return commandDiscovery.discoverCommandsSync(undefined, {
       pluginsEnabled: options.pluginsEnabled,
       enabledPluginsOverride: options.enabledPluginsOverride,
+      eccProfiles: options.eccProfiles,
     }) ?? []
   }
 
