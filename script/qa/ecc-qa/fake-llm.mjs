@@ -1,0 +1,108 @@
+#!/usr/bin/env node
+// Deterministic OpenAI-compatible stub used by the ECC QA driver. It drives one
+// scripted turn so a case can prove what the plugin did: call the `skill` tool,
+// then run a destructive bash probe, then finish. Every request body is written
+// to FAKE_OUT so the caller can inspect exactly what reached the model.
+import http from "node:http"
+import fs from "node:fs"
+
+const PORT = Number(process.env.FAKE_PORT ?? 4600)
+const OUT = process.env.FAKE_OUT ?? "/tmp/qa-ecc-llm"
+const SKILL_NAME = process.env.FAKE_SKILL_NAME ?? "verification-loop"
+const BASH_COMMAND = process.env.FAKE_BASH_CMD ?? "rm -rf /tmp/ecc-qa-probe"
+const MODE = process.env.FAKE_MODE ?? "scripted"
+
+fs.mkdirSync(OUT, { recursive: true })
+let requestCount = 0
+
+function chunk(delta, finishReason = null) {
+  return {
+    id: "chatcmpl-qa",
+    object: "chat.completion.chunk",
+    created: 1,
+    model: "fake-model",
+    choices: [{ index: 0, delta, finish_reason: finishReason }],
+  }
+}
+
+function send(res, deltas) {
+  res.writeHead(200, {
+    "content-type": "text/event-stream",
+    "cache-control": "no-cache",
+    connection: "keep-alive",
+  })
+  for (const delta of deltas) res.write(`data: ${JSON.stringify(delta)}\n\n`)
+  res.write("data: [DONE]\n\n")
+  res.end()
+}
+
+function textDelta(content) {
+  return chunk({ role: "assistant", content })
+}
+
+function toolDelta(id, name, args) {
+  return chunk({
+    role: "assistant",
+    tool_calls: [
+      {
+        index: 0,
+        id,
+        type: "function",
+        function: { name, arguments: JSON.stringify(args) },
+      },
+    ],
+  })
+}
+
+const stop = (reason) => ({
+  ...chunk({}, reason),
+  usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+})
+
+const server = http.createServer(async (req, res) => {
+  if (req.method === "GET" && req.url === "/health") {
+    res.writeHead(200, { "content-type": "text/plain" }).end("ok")
+    return
+  }
+
+  const body = []
+  for await (const part of req) body.push(part)
+  const raw = Buffer.concat(body).toString("utf8")
+  requestCount += 1
+  const id = String(requestCount).padStart(2, "0")
+
+  let parsed = {}
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    parsed = {}
+  }
+  const messages = Array.isArray(parsed.messages) ? parsed.messages : []
+  const hasTools = Array.isArray(parsed.tools) && parsed.tools.length > 0
+  const toolTurns = messages.filter((message) => message?.role === "tool").length
+
+  fs.mkdirSync(OUT, { recursive: true })
+  fs.writeFileSync(`${OUT}/req-${id}.json`, raw)
+
+  if (!hasTools || MODE === "echo") {
+    send(res, [textDelta("qa turn"), stop("stop")])
+    return
+  }
+  if (toolTurns === 0) {
+    send(res, [toolDelta("call_skill", "skill", { name: SKILL_NAME }), stop("tool_calls")])
+    return
+  }
+  if (toolTurns === 1) {
+    send(res, [
+      toolDelta("call_bash", "bash", {
+        command: BASH_COMMAND,
+        description: "ecc qa destructive probe",
+      }),
+      stop("tool_calls"),
+    ])
+    return
+  }
+  send(res, [textDelta("QA_TURN_COMPLETE"), stop("stop")])
+})
+
+server.listen(PORT, "127.0.0.1", () => console.log(`fake-llm listening on ${PORT}`))
