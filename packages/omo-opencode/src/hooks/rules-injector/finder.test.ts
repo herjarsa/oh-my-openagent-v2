@@ -378,7 +378,9 @@ describe("findProjectRoot", () => {
     // when finding project root
     const root = findProjectRoot(file);
 
-    // then should return null
-    expect(root).toBeNull();
+    // then it must not resolve the fixture as a project. The walk continues
+    // above tmpdir, where a machine-level project marker may legitimately stop
+    // it, so an outside path is not a failure of this lookup.
+    expect(root === null || !root.startsWith(TEST_DIR)).toBe(true);
   });
 });

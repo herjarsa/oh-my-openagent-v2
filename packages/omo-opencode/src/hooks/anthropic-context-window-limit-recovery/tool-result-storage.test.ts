@@ -7,20 +7,25 @@ const tempDir = mkdtempSync(join(tmpdir(), "tool-result-storage-"))
 const partDir = join(tempDir, "part", "msg1")
 const partPath = join(partDir, "part1.json")
 
-mock.module("./storage-paths", () => ({
-	PART_STORAGE_DIR: join(tempDir, "part"),
-	TRUNCATION_MESSAGE: "[TRUNCATED]",
-}))
-mock.module("./message-storage-directory", () => ({
-	getMessageIds: () => ["msg1"],
-}))
-mock.module("../../shared/opencode-storage-detection", () => ({
-	isSqliteBackend: () => false,
-}))
-mock.module("../../shared/logger", () => ({ log: () => {} }))
+// The hooks suite runs every file in one process, and a file that ran earlier can
+// leave the real sqlite backend detection, or its cache, active. Registering these
+// mocks per test and loading the module under test fresh keeps the storage paths
+// and the backend mode deterministic no matter which file ran before this one.
+async function loadToolResultStorage() {
+	mock.module("./storage-paths", () => ({
+		PART_STORAGE_DIR: join(tempDir, "part"),
+		TRUNCATION_MESSAGE: "[TRUNCATED]",
+	}))
+	mock.module("./message-storage-directory", () => ({
+		getMessageIds: () => ["msg1"],
+	}))
+	mock.module("../../shared/opencode-storage-detection", () => ({
+		isSqliteBackend: () => false,
+		resetSqliteBackendCache: () => {},
+	}))
 
-const { truncateToolResult, recoverTruncatedOutput, cleanupTruncationBackups } =
-	await import("./tool-result-storage")
+	return import(`./tool-result-storage?test=${Date.now()}-${Math.random()}`)
+}
 
 describe("tool-result-storage non-destructive truncation", () => {
 	beforeEach(() => {
@@ -53,37 +58,47 @@ describe("tool-result-storage non-destructive truncation", () => {
 		writeFileSync(path, JSON.stringify(part, null, 2))
 	}
 
-	it("writes an .original backup when truncating", () => {
+	it("writes an .original backup when truncating", async () => {
+		// given
+		const { truncateToolResult } = await loadToolResultStorage()
 		const originalOutput = "original output content"
-
 		writePartFile(partPath, originalOutput)
+
+		// when
 		const result = truncateToolResult(partPath)
 
+		// then
 		expect(result.success).toBe(true)
 		expect(existsSync(`${partPath}.original`)).toBe(true)
 		expect(readFileSync(`${partPath}.original`, "utf-8")).toBe(originalOutput)
 	})
 
-	it("recovers the original output from the .original backup", () => {
+	it("recovers the original output from the .original backup", async () => {
+		// given
+		const { recoverTruncatedOutput, truncateToolResult } = await loadToolResultStorage()
 		const originalOutput = "recoverable original output"
-
 		writePartFile(partPath, originalOutput)
 		truncateToolResult(partPath)
 
+		// when
 		const recovered = recoverTruncatedOutput(partPath)
+
+		// then
 		expect(recovered).toBe(originalOutput)
 	})
 
-	it("cleans up .original backups and returns the deleted count", () => {
+	it("cleans up .original backups and returns the deleted count", async () => {
+		// given
+		const { cleanupTruncationBackups, truncateToolResult } = await loadToolResultStorage()
 		const originalOutput = "output to be cleaned up"
-
 		writePartFile(partPath, originalOutput)
 		truncateToolResult(partPath)
-
 		expect(existsSync(`${partPath}.original`)).toBe(true)
 
+		// when
 		const deletedCount = cleanupTruncationBackups("ses_test")
 
+		// then
 		expect(deletedCount).toBe(1)
 		expect(existsSync(`${partPath}.original`)).toBe(false)
 	})
