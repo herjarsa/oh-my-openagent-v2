@@ -1,4 +1,4 @@
-﻿import { readdirSync, readFileSync, statSync } from "node:fs"
+import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, resolve, basename, extname } from "node:path"
 
 const baseDir = resolve(import.meta.dir, "..", "packages", "shared-skills")
