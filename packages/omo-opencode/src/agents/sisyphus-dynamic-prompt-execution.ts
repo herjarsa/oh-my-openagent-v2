@@ -11,6 +11,8 @@ export function renderExecutionSections(sections: SisyphusDynamicPromptSections)
 
 ${sections.categorySkillsGuide}
 
+${sections.eccSkillUsageGuide}
+
 ${sections.nonClaudePlannerSection}
 
 ${sections.parallelDelegationSection}
