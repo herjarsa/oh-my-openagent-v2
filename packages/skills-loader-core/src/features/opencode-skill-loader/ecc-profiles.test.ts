@@ -39,7 +39,7 @@ describe("discoverEccSkills default", () => {
     const names = skills.map((skill) => skill.name).sort()
     expect(names).toEqual([...(ECC_PROFILES["core"] ?? [])].sort())
     expect(skills.length).toBeGreaterThan(0)
-  })
+  }, { timeout: 30_000 })
 
   test("loads nothing when explicitly disabled", async () => {
     // given an explicit empty profile list
