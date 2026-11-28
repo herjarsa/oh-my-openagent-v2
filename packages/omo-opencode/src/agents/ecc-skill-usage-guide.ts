@@ -1,14 +1,23 @@
-import { resolveEccProfiles } from "@oh-my-opencode/skills-loader-core"
+import { ECC_PROFILES, resolveEccProfiles } from "@oh-my-opencode/skills-loader-core"
 import type { AvailableSkill } from "./dynamic-agent-prompt-types"
 
 /**
  * ECC agent notes (Momus, Oracle, Prometheus, Sisyphus-Junior) are static
- * text, so they may only render when ECC profiles actually resolve to
- * something. With `ecc_profiles: []` no ECC skill can be loaded, and
- * advertising one would point the agent at a capability absent from the run.
+ * text, so they may only render when the configured ECC profiles name at
+ * least one loadable profile. `[]` disables ECC entirely, and an unknown
+ * profile name contributes no skills, so both must hide the notes.
  */
-export function hasEccProfiles(eccProfiles?: readonly string[]): boolean {
-  return resolveEccProfiles(eccProfiles).length > 0
+export function hasEccProfiles(
+  eccProfiles?: readonly string[],
+  disabledSkills?: ReadonlySet<string>,
+): boolean {
+  return resolveEccProfiles(eccProfiles).some((profile) => {
+    const spec = ECC_PROFILES[profile]
+    if (spec === null) return true
+    if (spec === undefined || spec.length === 0) return false
+    if (disabledSkills === undefined || disabledSkills.size === 0) return true
+    return spec.some((skill) => !disabledSkills.has(skill))
+  })
 }
 
 const ECC_SKILL_TRIGGERS: Readonly<Record<string, string>> = {

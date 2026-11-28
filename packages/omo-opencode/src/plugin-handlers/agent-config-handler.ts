@@ -23,7 +23,7 @@ export async function applyAgentConfig(
   const disabledSkills = collectDisabledSkillAliases(params.pluginConfig);
   const useTaskSystem = isTaskSystemEnabled(params.pluginConfig);
   const disableOmoEnv = params.pluginConfig.experimental?.disable_omo_env ?? false;
-  const eccEnabled = hasEccProfiles(params.pluginConfig.ecc_profiles);
+  const eccEnabled = hasEccProfiles(params.pluginConfig.ecc_profiles, disabledSkills);
   const builtinAgents = await createBuiltinAgents(
     migratedDisabledAgents,
     params.pluginConfig.agents,

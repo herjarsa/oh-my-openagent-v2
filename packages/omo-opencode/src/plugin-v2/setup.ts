@@ -266,7 +266,10 @@ export function createV2SpikeSetup(): V2Plugin.Plugin {
         sisyphus_agent?: { planner_enabled?: boolean }
         ecc_profiles?: string[]
       }
-      const eccEnabled = hasEccProfiles(rootConfig.ecc_profiles)
+      const eccEnabled = hasEccProfiles(
+        rootConfig.ecc_profiles,
+        rootConfig.disabled_skills !== undefined ? new Set(rootConfig.disabled_skills) : undefined,
+      )
       const agents = rootConfig.agents ?? {}
       const applyDraft = (
         editor: {
