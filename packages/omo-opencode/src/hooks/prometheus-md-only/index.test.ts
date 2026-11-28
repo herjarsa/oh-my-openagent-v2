@@ -3,14 +3,9 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { randomUUID } from "node:crypto"
-import { SYSTEM_DIRECTIVE_PREFIX } from "../../shared/system-directive"
+import { createSystemDirective, SYSTEM_DIRECTIVE_PREFIX, SystemDirectiveTypes } from "../../shared/system-directive"
 import { PLANNING_CONTEXT_OPEN } from "./constants"
 import { clearSessionAgent, setSessionAgent } from "../../features/claude-code-session-state"
-// Force stable (JSON) mode for tests that rely on message file storage
-mock.module("../../shared/opencode-storage-detection", () => ({
-  isSqliteBackend: () => false,
-  resetSqliteBackendCache: () => {},
-}))
 
 afterAll(() => {
   mock.restore()
@@ -232,7 +227,9 @@ describe("prometheus-md-only", () => {
 
     test("should inject workflow reminder when Prometheus writes to .omo/plans/", async () => {
       // given
-      const hook = createPrometheusMdOnlyHook(createMockPluginInput())
+      // No client: the message-file branch is the one under test, and it must not
+      // depend on whether this machine's real OpenCode install uses sqlite.
+      const hook = createPrometheusMdOnlyHook({ directory: "/tmp/test" } as never)
       const input = {
         tool: "Write",
         sessionID: TEST_SESSION_ID,
@@ -246,7 +243,12 @@ describe("prometheus-md-only", () => {
       await hook["tool.execute.before"](input, output)
 
       // then
-      expect(output.message).toContain(SYSTEM_DIRECTIVE_PREFIX)
+      // The reminder is built from the shared directive helper, which another
+      // test file may mock while the suite runs in one process; compare against
+      // the helper's current output instead of a load-time constant.
+      expect(output.message).toContain(
+        createSystemDirective(SystemDirectiveTypes.PROMETHEUS_READ_ONLY)
+      )
     })
 
     test("should NOT inject workflow reminder for .omo/drafts/", async () => {
