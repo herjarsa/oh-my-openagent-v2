@@ -30,8 +30,8 @@ import { maybeCreateAtlasConfig } from "./builtin-agents/atlas-agent"
 type AgentSource = AgentFactory | AgentConfig
 
 const agentSources: Record<BuiltinAgentName, AgentSource> = {
-  sisyphus: createSisyphusAgent,
-  hephaestus: createHephaestusAgent,
+  sisyphus: createSisyphusAgent as unknown as AgentFactory,
+  hephaestus: createHephaestusAgent as unknown as AgentFactory,
   oracle: createOracleAgent,
   librarian: createLibrarianAgent,
   explore: createExploreAgent,
@@ -40,8 +40,8 @@ const agentSources: Record<BuiltinAgentName, AgentSource> = {
   momus: createMomusAgent,
   // Note: Atlas is handled specially in createBuiltinAgents()
   // because it needs OrchestratorContext, not just a model string
-  atlas: createAtlasAgent as AgentFactory,
-  "sisyphus-junior": createSisyphusJuniorAgentWithOverrides as AgentFactory,
+  atlas: createAtlasAgent as unknown as AgentFactory,
+  "sisyphus-junior": createSisyphusJuniorAgentWithOverrides as unknown as AgentFactory,
 }
 
 /**
@@ -73,6 +73,7 @@ export async function createBuiltinAgents(
   useTaskSystem = false,
   disableOmoEnv = false,
   teamModeEnabled = false,
+  eccEnabled = true,
 ): Promise<Record<string, AgentConfig>> {
 
   const connectedProviders = readConnectedProvidersCache()
@@ -117,6 +118,7 @@ export async function createBuiltinAgents(
     disabledSkills,
     teamModeEnabled,
     disableOmoEnv,
+    eccEnabled,
   })
 
   const sisyphusConfig = maybeCreateSisyphusConfig({

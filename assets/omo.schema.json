@@ -2370,6 +2370,15 @@
             "type": "string"
           }
         },
+        "ecc_profiles": {
+          "default": [
+            "core"
+          ],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "disabled_hooks": {
           "type": "array",
           "items": {
@@ -12220,6 +12229,7 @@
         }
       },
       "required": [
+        "ecc_profiles",
         "git_master"
       ],
       "additionalProperties": false
@@ -20332,6 +20342,15 @@
                 }
               },
               "disabled_skills": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "ecc_profiles": {
+                "default": [
+                  "core"
+                ],
                 "type": "array",
                 "items": {
                   "type": "string"
@@ -30187,6 +30206,7 @@
               }
             },
             "required": [
+              "ecc_profiles",
               "git_master"
             ],
             "additionalProperties": false

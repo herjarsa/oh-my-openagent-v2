@@ -28,6 +28,7 @@ export function collectPendingBuiltinAgents(input: {
   teamModeEnabled?: boolean
   useTaskSystem?: boolean
   disableOmoEnv?: boolean
+  eccEnabled?: boolean
 }): { pendingAgentConfigs: Map<string, AgentConfig>; availableAgents: AvailableAgent[] } {
   const {
     agentSources,
@@ -45,6 +46,7 @@ export function collectPendingBuiltinAgents(input: {
     disabledSkills,
     teamModeEnabled,
     disableOmoEnv = false,
+    eccEnabled = true,
   } = input
 
   const availableAgents: AvailableAgent[] = []
@@ -106,7 +108,7 @@ export function collectPendingBuiltinAgents(input: {
     }
     const { model, variant: resolvedVariant } = resolution
 
-    let config = buildAgent(source, model, mergedCategories)
+    let config = buildAgent(source, model, mergedCategories, eccEnabled)
 
     // Apply resolved variant from model fallback chain
     if (resolvedVariant) {

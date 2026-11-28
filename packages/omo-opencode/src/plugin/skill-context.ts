@@ -15,6 +15,7 @@ import {
   discoverProjectAgentsSkills,
   discoverGlobalAgentsSkills,
   discoverSharedSkills,
+  discoverEccSkills,
   collectDisabledSkillAliases,
   isDisabledSkillAlias,
   mergeSkills,
@@ -109,6 +110,7 @@ export async function createSkillContext(args: {
     agentsProjectSkills,
     agentsGlobalSkills,
     sharedSkills,
+    eccSkills,
   ] = await Promise.all([
     discoverConfigSourceSkills({
       config: pluginConfig.skills,
@@ -125,6 +127,7 @@ export async function createSkillContext(args: {
     discoverProjectAgentsSkills(directory),
     discoverGlobalAgentsSkills(),
     discoverSharedSkills(),
+    discoverEccSkills(pluginConfig.ecc_profiles, disabledSkills),
   ])
 
   // Host-config skills (read from opencode.jsonc skills.paths) take precedence
@@ -176,11 +179,15 @@ export async function createSkillContext(args: {
     filterProviderGatedSkills(sharedSkills, browserProvider),
     disabledSkills,
   )
+  const filteredEccSkills = filterDisabledSkills(
+    filterProviderGatedSkills(eccSkills, browserProvider),
+    disabledSkills,
+  )
   const mergedSkills = mergeSkills(
     builtinSkills,
     pluginConfig.skills,
     activeConfigSourceSkills,
-    [...activeUserSkills, ...activeAgentsGlobalSkills, ...filteredSharedSkills],
+    [...activeUserSkills, ...activeAgentsGlobalSkills, ...filteredSharedSkills, ...filteredEccSkills],
     activeGlobalSkills,
     [...activeProjectSkills, ...activeAgentsProjectSkills],
     activeOpencodeProjectSkills,
@@ -190,10 +197,13 @@ export async function createSkillContext(args: {
     },
   )
 
+  // Mark only skills that genuinely originate from the vendored ECC tree
+  // (path-based: a builtin skill sharing an ECC skill name must not be flagged).
   const availableSkills: AvailableSkill[] = mergedSkills.map((skill) => ({
     name: skill.name,
     description: skill.definition.description ?? "",
     location: mapScopeToLocation(skill.scope),
+    ...(((skill.path ?? skill.resolvedPath ?? "").includes("ecc-skills")) ? { ecc: true as const } : {}),
   }))
 
   return {

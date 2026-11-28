@@ -48,6 +48,15 @@
         "type": "string"
       }
     },
+    "ecc_profiles": {
+      "default": [
+        "core"
+      ],
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "disabled_hooks": {
       "type": "array",
       "items": {
@@ -9898,6 +9907,7 @@
     }
   },
   "required": [
+    "ecc_profiles",
     "git_master"
   ],
   "additionalProperties": false
