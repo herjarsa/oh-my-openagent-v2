@@ -1,4 +1,15 @@
+import { resolveEccProfiles } from "@oh-my-opencode/skills-loader-core"
 import type { AvailableSkill } from "./dynamic-agent-prompt-types"
+
+/**
+ * ECC agent notes (Momus, Oracle, Prometheus, Sisyphus-Junior) are static
+ * text, so they may only render when ECC profiles actually resolve to
+ * something. With `ecc_profiles: []` no ECC skill can be loaded, and
+ * advertising one would point the agent at a capability absent from the run.
+ */
+export function hasEccProfiles(eccProfiles?: readonly string[]): boolean {
+  return resolveEccProfiles(eccProfiles).length > 0
+}
 
 const ECC_SKILL_TRIGGERS: Readonly<Record<string, string>> = {
   "tdd-workflow": "Implementing features/fixes - write tests first, then code.",

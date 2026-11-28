@@ -30,8 +30,12 @@ The following Everything Claude Code (ECC) skills are available and relevant to 
 
 > These are capabilities, not suggestions. When a trigger matches, load the skill via the \`skill\` tool and follow it. ECC rules (common + typescript) are also auto-injected into context when reading/editing files.`
 
-export function getPrometheusPrompt(model?: string, disabledTools?: readonly string[]): string {
+export function getPrometheusPrompt(
+  model?: string,
+  disabledTools?: readonly string[],
+  eccEnabled = true,
+): string {
   void model
   void disabledTools
-  return PROMETHEUS_SYSTEM_PROMPT + PROMETHEUS_ECC_NOTE
+  return PROMETHEUS_SYSTEM_PROMPT + (eccEnabled ? PROMETHEUS_ECC_NOTE : "")
 }

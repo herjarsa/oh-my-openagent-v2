@@ -12,9 +12,10 @@ export function isFactory(source: AgentSource): source is AgentFactory {
 export function buildAgent(
   source: AgentSource,
   model: string,
-  categories?: CategoriesConfig
+  categories?: CategoriesConfig,
+  eccEnabled?: boolean
 ): AgentConfig {
-  const base = isFactory(source) ? source(model) : { ...source }
+  const base = isFactory(source) ? source(model, eccEnabled) : { ...source }
   const categoryConfigs: Record<string, CategoryConfig> = mergeCategories(categories)
 
   const agentWithCategory = base as AgentConfig & { category?: string; skills?: string[]; variant?: string }

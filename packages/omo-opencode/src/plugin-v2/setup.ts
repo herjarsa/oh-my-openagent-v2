@@ -10,6 +10,7 @@ import { bridgeTransforms } from "./hook-bridge-transforms"
 import { registerBuiltinMcps } from "./mcp-bridge-register"
 import { registerV1Tools } from "./tool-bridge-register"
 import { createBuiltinAgents } from "../agents/builtin-agents"
+import { hasEccProfiles } from "../agents/ecc-skill-usage-guide"
 import { translateAgentConfigToV2Draft, translateAgentToV2Draft } from "./translate-agent"
 import { buildV1Input, v2LocationDirectory } from "./v1-input"
 import { createV1ClientAdapter } from "./v1-client"
@@ -263,7 +264,9 @@ export function createV2SpikeSetup(): V2Plugin.Plugin {
         experimental?: { disable_omo_env?: boolean }
         team_mode?: { enabled?: boolean }
         sisyphus_agent?: { planner_enabled?: boolean }
+        ecc_profiles?: string[]
       }
+      const eccEnabled = hasEccProfiles(rootConfig.ecc_profiles)
       const agents = rootConfig.agents ?? {}
       const applyDraft = (
         editor: {
@@ -311,6 +314,7 @@ export function createV2SpikeSetup(): V2Plugin.Plugin {
           rootConfig.new_task_system_enabled ?? false,
           rootConfig.experimental?.disable_omo_env ?? false,
           rootConfig.team_mode?.enabled ?? false,
+          eccEnabled,
         )
         const entries = Object.entries(builtin)
         await ctx.agent.transform((editor) => {
@@ -355,6 +359,7 @@ export function createV2SpikeSetup(): V2Plugin.Plugin {
                 userCategories: rootConfig.categories as never,
                 currentModel: undefined,
                 disabledTools: rootConfig.disabled_tools,
+                eccEnabled,
               }),
             })
           }
@@ -372,6 +377,7 @@ export function createV2SpikeSetup(): V2Plugin.Plugin {
               (rootConfig.agents?.["sisyphus-junior"] ?? undefined) as never,
               atlasModel,
               rootConfig.new_task_system_enabled ?? false,
+              eccEnabled,
             ),
           })
         } catch (error: unknown) {
