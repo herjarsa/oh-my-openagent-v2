@@ -3,7 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { validatePluginConfig } from "./validate"
+import {
+  _resetEccProfileWarningSinkForTesting,
+  _setEccProfileWarningSinkForTesting,
+  validatePluginConfig,
+} from "./validate"
 
 type EnvSnapshot = {
   readonly HOME: string | undefined
@@ -272,6 +276,26 @@ describe("validatePluginConfig", () => {
       expect(result.config.agents?.explore?.fallback_models).toEqual([
         { model: "provider/fallback", reasoning: "medium" },
       ])
+    })
+  })
+
+  it("#given an unknown ecc profile #when validating #then warns that it is ignored", () => {
+    withOmoConfig("ecc-unknown-profile", (fixture) => {
+      writeProjectConfig(fixture, { "[opencode]": { ecc_profiles: ["does-not-exist"] } })
+      const warnings: string[] = []
+      _setEccProfileWarningSinkForTesting((message) => warnings.push(message))
+
+      try {
+        // when
+        const result = validatePluginConfig(fixture.project)
+
+        // then the config still loads and the typo is reported
+        expect(result.valid).toBe(true)
+        expect(warnings).toHaveLength(1)
+        expect(warnings[0]).toContain('unknown ecc_profiles ignored: "does-not-exist"')
+      } finally {
+        _resetEccProfileWarningSinkForTesting()
+      }
     })
   })
 })
