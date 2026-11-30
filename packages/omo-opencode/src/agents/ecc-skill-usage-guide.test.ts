@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test"
+import { ECC_PROFILES } from "@oh-my-opencode/skills-loader-core"
 import { buildEccSkillUsageGuide, hasEccProfiles } from "./ecc-skill-usage-guide"
 import type { AvailableSkill } from "./dynamic-agent-prompt-types"
 
@@ -40,25 +41,8 @@ describe("hasEccProfiles", () => {
   })
 
   it("is false when every skill in the configured profiles is disabled", () => {
-    const allCore = new Set([
-      "tdd-workflow",
-      "verification-loop",
-      "security-review",
-      "e2e-testing",
-      "eval-harness",
-      "deep-research",
-      "architecture-decision-records",
-      "codebase-onboarding",
-      "context-budget",
-      "conventional-commit-review",
-      "git-workflow",
-      "continuous-learning",
-      "strategic-compact",
-      "iterative-retrieval",
-      "production-audit",
-      "delivery-gate",
-      "agent-self-evaluation",
-    ])
+    const allCore = new Set(ECC_PROFILES.core ?? [])
+
     expect(hasEccProfiles(["core"], allCore)).toBe(false)
     expect(hasEccProfiles(["core"], new Set(["verification-loop"]))).toBe(true)
   })

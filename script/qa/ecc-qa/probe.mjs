@@ -162,7 +162,10 @@ function collectToolResults(value, collected = []) {
   const stateError = typeof value.state?.error === "string" ? value.state.error : undefined
   const output = stateOutput ?? stateError ?? (typeof value.output === "string" ? value.output : undefined)
   if (tool && output !== undefined) {
-    collected.push({ tool, output, status: value.state?.status ?? value.status })
+    const rawInput = value.state?.input ?? value.input
+    const input =
+      rawInput && typeof rawInput === "object" && !Array.isArray(rawInput) ? rawInput : undefined
+    collected.push({ tool, output, status: value.state?.status ?? value.status, input })
   }
   for (const entry of Object.values(value)) collectToolResults(entry, collected)
   return collected
@@ -288,8 +291,9 @@ async function runCase(spec, index, pluginPath, root) {
   slashLlm.kill("SIGKILL")
 
   const skillOut = join(root, `${spec.slug}-skill`)
-  const skillLlm = await runFakeLlm(fakePort, skillOut, "scripted")
-  const skillTurn = await driveTurn(baseUrl, PROMPT)
+  const skillPrompt = spec.prompt ?? PROMPT
+  const skillLlm = await runFakeLlm(fakePort, skillOut, spec.fakeMode ?? "scripted")
+  const skillTurn = await driveTurn(baseUrl, skillPrompt, spec.timeoutMs ?? 120_000)
   const toolResults = collectToolResults(skillTurn.messages ?? [])
   const skillResults = toolResults.filter((result) => result.tool === "skill")
   const bashResults = toolResults.filter((result) => result.tool === "bash")
@@ -305,6 +309,21 @@ async function runCase(spec, index, pluginPath, root) {
     (agent) => typeof agent?.prompt === "string" && agent.prompt.includes("ECC Skill Usage"),
   ).length
   const sessionText = JSON.stringify(skillTurn.messages ?? [])
+  const skillRequests = capturedRequests(skillOut)
+  const directiveSkills = skillRequests.flatMap((body) => {
+    const found = []
+    const pattern = /ECC_ROUTE intent=(\S+) skill=(\S+)/g
+    let match = pattern.exec(body)
+    while (match !== null) {
+      found.push(String(match[2]).replace(/-+>$/, ""))
+      match = pattern.exec(body)
+    }
+    return found
+  })
+  const routedSkillName =
+    skillResults.length > 0 && typeof skillResults[0]?.input?.name === "string"
+      ? skillResults[0].input.name
+      : undefined
 
   server.kill("SIGTERM")
   await sleep(500)
@@ -326,6 +345,12 @@ async function runCase(spec, index, pluginPath, root) {
     userSkillBody: skillOutput.includes(USER_SKILL_MARKER),
     destructiveBlocked: /blocked|denied|refus|forbid|destructive/i.test(bashOutput),
     turnCompleted: sessionText.includes("QA_TURN_COMPLETE"),
+    routeMarkerPresent: skillRequests.some((request) => request.includes("ECC_ROUTE")),
+    directiveSkills,
+    routedSkillName,
+    skillPartCount: skillResults.length,
+    noRouteText: sessionText.includes("NO_ECC_ROUTE"),
+    turnMessages: (skillTurn.messages ?? []).length,
   }
 
   fs.writeFileSync(
@@ -397,6 +422,51 @@ const CASES = [
     expect: [
       ["project skill resolves", (_result, facts) => facts.skillResolved === true],
       ["project skill wins the collision", (_result, facts) => facts.userSkillBody === true],
+    ],
+  },
+  {
+    slug: "route-implement",
+    profiles: ["core"],
+    prompt: "implement a new feature: add a rate limiter",
+    fakeMode: "routed",
+    expect: [
+      ["directive-names-tdd-workflow", (_result, facts) => facts.directiveSkills.includes("tdd-workflow")],
+      ["skill-invoked-tdd-workflow", (_result, facts) => facts.routedSkillName === "tdd-workflow"],
+      ["tdd-workflow resolves end to end", (result, facts) => result.ready && facts.skillResolved],
+    ],
+  },
+  {
+    slug: "route-verify",
+    profiles: ["core"],
+    prompt: "I'm done, everything works",
+    fakeMode: "routed",
+    expect: [
+      ["directive-names-verification-loop", (_result, facts) => facts.directiveSkills.includes("verification-loop")],
+      ["skill-invoked-verification-loop", (_result, facts) => facts.routedSkillName === "verification-loop"],
+      ["verification-loop resolves end to end", (result, facts) => result.ready && facts.skillResolved],
+    ],
+  },
+  {
+    slug: "route-security",
+    profiles: ["core"],
+    prompt: "add auth token validation, check for injection",
+    fakeMode: "routed",
+    expect: [
+      ["directive-names-security-review", (_result, facts) => facts.directiveSkills.includes("security-review")],
+      ["skill-invoked-security-review", (_result, facts) => facts.routedSkillName === "security-review"],
+      ["security-review resolves end to end", (result, facts) => result.ready && facts.skillResolved],
+    ],
+  },
+  {
+    slug: "route-none",
+    profiles: ["core"],
+    prompt: "what's the weather today",
+    fakeMode: "routed",
+    timeoutMs: 30_000,
+    expect: [
+      ["no directive injected", (_result, facts) => facts.routeMarkerPresent === false],
+      ["no skill part invoked", (_result, facts) => facts.skillPartCount === 0],
+      ["fail-closed text reaches the transcript", (_result, facts) => facts.noRouteText === true && facts.turnMessages > 0],
     ],
   },
 ]

@@ -1,3 +1,4 @@
+﻿import type { AvailableSkill } from "../../agents/dynamic-agent-prompt-builder"
 import type { OhMyOpenCodeConfig } from "../../config"
 import type { MonitorManager } from "../../features/monitor"
 import type { PluginContext } from "../types"
@@ -16,6 +17,7 @@ import {
 } from "../../features/context-injector"
 import { createBtwSideContextInjectorHook } from "../../features/btw-side"
 import { safeCreateHook } from "../../shared/safe-create-hook"
+import { createEccIntentRouterHook } from "../../hooks/ecc-intent-router/hook"
 
 export type TransformHooks = {
   claudeCodeHooks: ReturnType<typeof createClaudeCodeHooksHook> | null
@@ -26,6 +28,7 @@ export type TransformHooks = {
   teamMailboxInjector: ReturnType<typeof createTeamMailboxInjector> | null
   toolPairValidator: ReturnType<typeof createToolPairValidatorHook> | null
   monitorStatusInjector: ReturnType<typeof createMonitorStatusInjectorHook> | null
+  eccIntentRouter: ReturnType<typeof createEccIntentRouterHook> | null
 }
 
 export function createTransformHooks(args: {
@@ -34,8 +37,9 @@ export function createTransformHooks(args: {
   isHookEnabled: (hookName: string) => boolean
   safeHookEnabled?: boolean
   monitorManager?: MonitorManager
+  availableSkills: AvailableSkill[]
 }): TransformHooks {
-  const { ctx, pluginConfig, isHookEnabled, monitorManager } = args
+  const { ctx, pluginConfig, isHookEnabled, monitorManager, availableSkills } = args
   const safeHookEnabled = args.safeHookEnabled ?? true
 
   const claudeCodeHooks = isHookEnabled("claude-code-hooks")
@@ -110,11 +114,19 @@ export function createTransformHooks(args: {
       )
     : null
 
+  const eccAllowedSkills = new Set(
+    availableSkills.filter((skill) => skill.ecc === true).map((skill) => skill.name),
+  )
+  const eccIntentRouter = eccAllowedSkills.size > 0
+    ? createEccIntentRouterHook({ allowedSkills: eccAllowedSkills })
+    : null
+
   return {
     claudeCodeHooks,
     keywordDetector,
     btwSideContextInjector,
     contextInjectorMessagesTransform,
+    eccIntentRouter,
     teamModeStatusInjector,
     teamMailboxInjector,
     toolPairValidator,

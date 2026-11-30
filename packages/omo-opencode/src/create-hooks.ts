@@ -1,4 +1,4 @@
-import type { AvailableSkill } from "./agents/dynamic-agent-prompt-builder"
+﻿import type { AvailableSkill } from "./agents/dynamic-agent-prompt-builder"
 import type { HookName, OhMyOpenCodeConfig } from "./config"
 import type { LoadedSkill } from "./features/opencode-skill-loader/types"
 import type { BackgroundManager } from "./features/background-agent"
@@ -69,6 +69,7 @@ export function createHooks(args: {
     monitorManager,
     isHookEnabled,
     safeHookEnabled,
+    availableSkills,
   })
 
   const continuation = createContinuationHooks({

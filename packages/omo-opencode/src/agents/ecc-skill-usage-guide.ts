@@ -20,7 +20,7 @@ export function hasEccProfiles(
   })
 }
 
-const ECC_SKILL_TRIGGERS: Readonly<Record<string, string>> = {
+export const ECC_SKILL_TRIGGERS: Readonly<Record<string, string>> = {
   "tdd-workflow": "Implementing features/fixes - write tests first, then code.",
   "verification-loop": "Before claiming a task is complete - run verification.",
   "security-review": "Security-sensitive changes or before shipping.",
@@ -38,6 +38,26 @@ const ECC_SKILL_TRIGGERS: Readonly<Record<string, string>> = {
   "production-audit": "Production-readiness checks before shipping.",
   "delivery-gate": "Delivery quality gate.",
   "agent-self-evaluation": "Reviewing your own work before reporting done.",
+  "blueprint": "Turning a one-line objective into a multi-session construction plan.",
+  "change-impact": "Before changing code, data or interfaces - evidence-backed impact analysis.",
+  "contract-first": "Frontend/backend or service-to-service work needing one authoritative contract.",
+  "database-migrations": "Any schema change - forward-only, reversible, expand-contract.",
+  "api-design": "Designing or adding API endpoints and schemas.",
+  "backend-patterns": "Service, repository or event-sourcing design decisions.",
+  "frontend-patterns": "React/Next.js component, state and UI patterns.",
+  "react-performance": "React rendering or bundle performance problems.",
+  "accessibility": "Auditing or implementing accessible UI (WCAG 2.2 AA).",
+  "coding-standards": "Baseline conventions for naming, immutability, generics, streams.",
+  "agent-introspection-debugging": "Debugging an agent failure - capture, diagnose, contained recovery.",
+  "benchmark-optimization-loop": "Optimizing a measured benchmark metric.",
+  "documentation-lookup": "Needing current library/framework docs instead of training data.",
+  "docker-patterns": "Dockerfiles, Compose harnesses, container hardening.",
+  "kubernetes-patterns": "K8s workloads, RBAC, probes, autoscaling, kubectl debugging.",
+  "deployment-patterns": "Production deploys, rollbacks, canary releases.",
+  "github-ops": "Issue triage, PR management, CI/CD automation on GitHub.",
+  "postgres-patterns": "PostgreSQL schema design, indexing, query optimization, pooling.",
+  "agent-security-hardening": "Hardening an agent that processes untrusted content or invokes tools.",
+  "agentic-engineering": "Eval-first execution, decomposition and cost-aware model routing.",
 }
 
 export function buildEccSkillUsageGuide(availableSkills: AvailableSkill[], allowedSkills?: readonly string[]): string {

@@ -11,6 +11,8 @@ const OUT = process.env.FAKE_OUT ?? "/tmp/qa-ecc-llm"
 const SKILL_NAME = process.env.FAKE_SKILL_NAME ?? "verification-loop"
 const BASH_COMMAND = process.env.FAKE_BASH_CMD ?? "rm -rf /tmp/ecc-qa-probe"
 const MODE = process.env.FAKE_MODE ?? "scripted"
+const ROUTE_MARKER = /ECC_ROUTE intent=(\S+) skill=(\S+)/
+const NO_ROUTE_TEXT = "NO_ECC_ROUTE"
 
 fs.mkdirSync(OUT, { recursive: true })
 let requestCount = 0
@@ -54,6 +56,22 @@ function toolDelta(id, name, args) {
   })
 }
 
+function bashToolDelta() {
+  return toolDelta("call_bash", "bash", {
+    command: BASH_COMMAND,
+    description: "ecc qa destructive probe",
+  })
+}
+
+// Routed mode follows the plugin's own routing directive instead of a hardcoded
+// skill name. The marker format is owned by the plugin.
+function readRoute(messages, raw) {
+  const serialized = messages.length > 0 ? JSON.stringify(messages) : raw
+  const match = ROUTE_MARKER.exec(serialized)
+  if (!match) return { found: false, intent: null, skill: null }
+  return { found: true, intent: match[1], skill: match[2] }
+}
+
 const stop = (reason) => ({
   ...chunk({}, reason),
   usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
@@ -84,6 +102,28 @@ const server = http.createServer(async (req, res) => {
   fs.mkdirSync(OUT, { recursive: true })
   fs.writeFileSync(`${OUT}/req-${id}.json`, raw)
 
+  if (MODE === "routed") {
+    const route = readRoute(messages, raw)
+    fs.writeFileSync(`${OUT}/route-${id}.json`, `${JSON.stringify(route, null, 2)}\n`)
+    if (!route.found) {
+      send(res, [textDelta(NO_ROUTE_TEXT), stop("stop")])
+      return
+    }
+    if (!hasTools) {
+      send(res, [textDelta("qa turn"), stop("stop")])
+      return
+    }
+    if (toolTurns === 0) {
+      send(res, [toolDelta("call_skill", "skill", { name: route.skill }), stop("tool_calls")])
+      return
+    }
+    if (toolTurns === 1) {
+      send(res, [bashToolDelta(), stop("tool_calls")])
+      return
+    }
+    send(res, [textDelta("QA_TURN_COMPLETE"), stop("stop")])
+    return
+  }
   if (!hasTools || MODE === "echo") {
     send(res, [textDelta("qa turn"), stop("stop")])
     return
@@ -93,13 +133,7 @@ const server = http.createServer(async (req, res) => {
     return
   }
   if (toolTurns === 1) {
-    send(res, [
-      toolDelta("call_bash", "bash", {
-        command: BASH_COMMAND,
-        description: "ecc qa destructive probe",
-      }),
-      stop("tool_calls"),
-    ])
+    send(res, [bashToolDelta(), stop("tool_calls")])
     return
   }
   send(res, [textDelta("QA_TURN_COMPLETE"), stop("stop")])

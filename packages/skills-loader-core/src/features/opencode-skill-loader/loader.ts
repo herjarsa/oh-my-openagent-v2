@@ -161,6 +161,26 @@ export const ECC_PROFILES: Record<string, string[] | null> = {
     "production-audit",
     "delivery-gate",
     "agent-self-evaluation",
+    "blueprint",
+    "change-impact",
+    "contract-first",
+    "database-migrations",
+    "api-design",
+    "backend-patterns",
+    "frontend-patterns",
+    "react-performance",
+    "accessibility",
+    "coding-standards",
+    "agent-introspection-debugging",
+    "benchmark-optimization-loop",
+    "documentation-lookup",
+    "docker-patterns",
+    "kubernetes-patterns",
+    "deployment-patterns",
+    "github-ops",
+    "postgres-patterns",
+    "agent-security-hardening",
+    "agentic-engineering",
   ],
   all: null,
 }
@@ -198,7 +218,11 @@ export async function discoverEccSkills(
   const effective = resolveEccProfiles(profiles)
   if (effective.length === 0) return []
 
-  const allSkills = await loadSkillsFromDir({ skillsDir: root, scope: "shared" })
+  // ECC enters at the config layer (priority 2), above builtin/shared (priority 1):
+  // on a name tie the vendored ECC skill must win the merge. Otherwise the builtin
+  // shadows it, the winner never gets ecc:true (path-based), and neither the guide,
+  // the router, nor the skill tool serve the ECC content (seen with security-review).
+  const allSkills = await loadSkillsFromDir({ skillsDir: root, scope: "config" })
   const allowed = new Set<string>()
   let includeAll = false
   for (const profile of effective) {
