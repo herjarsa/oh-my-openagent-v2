@@ -42,7 +42,7 @@ export const OhMyOpenCodeConfigSchema = z.object({
   disabled_mcps: z.array(AnyMcpNameSchema).optional(),
   disabled_agents: z.array(z.string()).optional(),
   disabled_skills: z.array(z.string()).optional(),
-  /** ECC profiles to enable (e.g. ["core", "all"]). Undefined = core profile (agent sees the curated set). Explicit [] disables the whole vendored ECC surface: skills, rules, guards, commands and agents. */
+  /** ECC profiles to enable (e.g. ["core", "all"]). Undefined = core profile (agent sees the curated set). Explicit [] disables the whole vendored ECC surface: skills, rules, guards, commands and agents. Unknown names are dropped with a config warning and behave like [] (fail-closed). disabled_skills only narrows skill resolution and the agent usage notes; guards, agents, commands and rules follow ecc_profiles alone, so disabling every skill of an enabled profile keeps the guards ON by design. */
   ecc_profiles: z.array(z.string()).default(["core"]),
   disabled_hooks: z.array(z.string()).optional(),
   disabled_commands: z.array(BuiltinCommandNameSchema).optional(),

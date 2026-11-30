@@ -170,11 +170,14 @@ export const DEFAULT_ECC_PROFILES: readonly string[] = ["core"]
 /**
  * Resolve the effective ECC profiles. undefined means "not configured" and
  * falls back to the core profile so the agent sees the curated set without
- * any config. An explicit empty array disables ECC skills entirely.
+ * any config. An explicit empty array disables ECC entirely, and unknown
+ * profile names are dropped: a typo must behave like `[]` instead of
+ * silently turning on agents, commands, rules and guards that the profile
+ * never asked for.
  */
 export function resolveEccProfiles(profiles?: readonly string[]): string[] {
   if (profiles === undefined) return [...DEFAULT_ECC_PROFILES]
-  return [...profiles]
+  return profiles.filter((profile) => Object.hasOwn(ECC_PROFILES, profile))
 }
 
 /**

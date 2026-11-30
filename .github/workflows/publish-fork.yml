@@ -3,7 +3,7 @@ name: publish-fork
 # Lean npm publish for the herjarsa fork (@herjarsa/oh-my-openagent-v2).
 # Release flow: push a tag like v2-0.1.0 (no merge to dev needed).
 # Manual dispatch also supported once this file exists on the default branch.
-# Requires repo secret NPM_TOKEN (classic token with publish rights).
+# No NPM_TOKEN needed: OIDC trusted publishing (see the Publish step). Releases use the ecc-next dist-tag so npm latest never moves backward.
 
 on:
   push:
@@ -90,7 +90,7 @@ jobs:
         # .npmrc pointing at the registry; npm exchanges the GitHub OIDC
         # token automatically. --provenance is required for trusted publishers
         # and adds Sigstore attestation gratis.
-        run: npm publish --access public --provenance
+        run: npm publish --access public --provenance --tag ecc-next
 
       - name: Write job summary
         if: always()
@@ -98,6 +98,6 @@ jobs:
           {
             echo '## Fork publish'
             echo ''
-            echo "Published \`@herjarsa/oh-my-openagent-v2\` from tag \`${GITHUB_REF_NAME}\`."
+            echo "Published \`@herjarsa/oh-my-openagent-v2\` under dist-tag ecc-next from tag \`${GITHUB_REF_NAME}\`."
           } >> "$GITHUB_STEP_SUMMARY"
 

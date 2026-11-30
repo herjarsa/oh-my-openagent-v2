@@ -373,8 +373,11 @@ const CASES = [
     profiles: ["does-not-exist"],
     expect: [
       ["server still boots", (result) => result.ready],
+      ["no ECC agent registered", (_result, facts) => facts.eccAgents === 0],
+      ["no ECC command injected", (_result, facts) => facts.eccCommandInjected === false],
       ["no ECC skill resolves", (_result, facts) => facts.skillResolved === false],
       ["no ECC note rendered", (_result, facts) => facts.guideAgents === 0],
+      ["destructive guard is off", (_result, facts) => facts.destructiveBlocked === false],
     ],
   },
   {

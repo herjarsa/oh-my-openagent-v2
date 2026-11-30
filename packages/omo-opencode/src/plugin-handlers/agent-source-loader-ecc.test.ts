@@ -70,4 +70,16 @@ describe("ECC agent gating by ecc_profiles", () => {
       sources.customAgentSummaries.some((summary) => summary.name === "architect"),
     ).toBe(false)
   }, { timeout: 30_000 })
+
+  it("#given an unknown ecc profile #when loading agent sources #then no ECC agent loads", () => {
+    // given a misspelled profile name
+    // when
+    const sources = loadSources(createPluginConfig(["does-not-exist"]))
+
+    // then the typo behaves like an empty list and loads none of the vendored agents
+    expect(Object.keys(sources.agentDefinitionAgents)).toEqual([])
+    expect(
+      sources.customAgentSummaries.some((summary) => summary.name === "architect"),
+    ).toBe(false)
+  }, { timeout: 30_000 })
 })
