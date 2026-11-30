@@ -17,7 +17,7 @@ function loadDefaultPrometheusPrompt(): string {
 
 export const PROMETHEUS_SYSTEM_PROMPT = loadDefaultPrometheusPrompt()
 
-const PROMETHEUS_ECC_NOTE = `
+export const PROMETHEUS_ECC_NOTE = `
 
 ### ECC Skill Usage (PROACTIVE - use, don't just list)
 

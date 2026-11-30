@@ -3,6 +3,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { PROMETHEUS_ECC_NOTE } from "../agents/prometheus/system-prompt"
 import { describe, expect, test } from "bun:test"
 
 const DIST_INDEX = "dist/index.js"
@@ -77,7 +78,9 @@ describe("dist bundle prompt content", () => {
       const runtimeAgents = JSON.parse(stdout) as RuntimeAgent[]
 
       const sourcePrompt = await readFile(PROMETHEUS_SOURCE, "utf8")
-      const runtimeAgent = runtimeAgents.find((agent) => agent.prompt === sourcePrompt)
+      const runtimeAgent = runtimeAgents.find(
+        (agent) => agent.prompt === sourcePrompt || agent.prompt === sourcePrompt + PROMETHEUS_ECC_NOTE,
+      )
       expect(runtimeAgent, `${PROMETHEUS_SOURCE} was not returned by the built plugin runtime`).toBeDefined()
       expect(runtimeAgent).toMatchObject({
         mode: "primary",
