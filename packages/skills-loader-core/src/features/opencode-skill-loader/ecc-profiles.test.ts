@@ -28,6 +28,24 @@ describe("resolveEccProfiles", () => {
     expect(resolveEccProfiles(["all"])).toEqual(["all"])
     expect(resolveEccProfiles(["core", "all"])).toEqual(["core", "all"])
   })
+
+  test("drops unknown profile names so a typo behaves like an empty list", () => {
+    // given a misspelled profile name
+    // when
+    const resolved = resolveEccProfiles(["does-not-exist"])
+
+    // then nothing is left to enable
+    expect(resolved).toEqual([])
+  })
+
+  test("keeps known profiles and drops unknown ones", () => {
+    // given a mix of a real profile and a typo
+    // when
+    const resolved = resolveEccProfiles(["does-not-exist", "core"])
+
+    // then only the known profile survives
+    expect(resolved).toEqual(["core"])
+  })
 })
 
 describe("isEccEnabled", () => {
@@ -39,6 +57,8 @@ describe("isEccEnabled", () => {
     expect(isEccEnabled(["all"])).toBe(true)
     // and an explicit empty array turns the whole surface off
     expect(isEccEnabled([])).toBe(false)
+    // and so does a profile list with only unknown names
+    expect(isEccEnabled(["does-not-exist"])).toBe(false)
   })
 })
 
@@ -60,6 +80,15 @@ describe("discoverEccSkills default", () => {
     const skills = await discoverEccSkills([])
 
     // then
+    expect(skills).toEqual([])
+  })
+
+  test("loads nothing for an unknown profile name", async () => {
+    // given a misspelled profile name
+    // when
+    const skills = await discoverEccSkills(["does-not-exist"])
+
+    // then the typo contributes no skills, exactly like an empty list
     expect(skills).toEqual([])
   })
 })

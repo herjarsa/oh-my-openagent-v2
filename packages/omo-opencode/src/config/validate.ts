@@ -1,6 +1,7 @@
 import { relative } from "node:path"
 
 import type { OmoConfigEnv } from "@oh-my-opencode/omo-config-core"
+import { ECC_PROFILES } from "@oh-my-opencode/skills-loader-core"
 
 import { applyDisabledProviders } from "../shared/disabled-providers"
 import { log } from "../shared/logger"
@@ -151,6 +152,33 @@ function warnLegacyUlwExecuteKey(views: readonly OmoOpenCodeConfigView[]): void 
   }
 }
 
+let eccProfileWarningSink: (message: string) => void = log
+
+export function _setEccProfileWarningSinkForTesting(sink: (message: string) => void): void {
+  eccProfileWarningSink = sink
+}
+
+export function _resetEccProfileWarningSinkForTesting(): void {
+  eccProfileWarningSink = log
+}
+
+function warnUnknownEccProfiles(views: readonly OmoOpenCodeConfigView[]): void {
+  const knownProfiles = Object.keys(ECC_PROFILES).join(", ")
+  for (const view of views) {
+    const configured = view.config.ecc_profiles
+    if (!Array.isArray(configured)) continue
+    const unknown = configured.filter(
+      (profile): profile is string =>
+        typeof profile === "string" && !Object.hasOwn(ECC_PROFILES, profile),
+    )
+    if (unknown.length === 0) continue
+    const formatted = unknown.map((profile) => JSON.stringify(profile)).join(", ")
+    eccProfileWarningSink(
+      `[config] ${shortPath(view.path)}: unknown ecc_profiles ignored: ${formatted} - known profiles are: ${knownProfiles}. ECC stays off unless a known profile is configured.`,
+    )
+  }
+}
+
 function migrateLegacyUlwExecuteKey(config: OhMyOpenCodeConfig): OhMyOpenCodeConfig {
   const legacy = config.start_work
   if (legacy === undefined || config.ulw_execute !== undefined) return config
@@ -197,6 +225,7 @@ export function validatePluginConfig(
     protectUserFields(mergeViews(views), userConfig),
   ))
   warnLegacyUlwExecuteKey(chain.views)
+  warnUnknownEccProfiles(chain.views)
 
   return {
     valid: messages.length === 0,
