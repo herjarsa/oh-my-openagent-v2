@@ -2,7 +2,10 @@ import { afterAll, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { isReplyListenerDaemonProcess, REPLY_LISTENER_DAEMON_IDENTITY_MARKER } from "../reply-listener-process"
+// Import under a query string so this file always exercises the real module:
+// sibling test files replace it with mock.module and the mock registry is
+// process-wide (same pattern as hook?before-after).
+const { isReplyListenerDaemonProcess, REPLY_LISTENER_DAEMON_IDENTITY_MARKER } = await import("../reply-listener-process?isolated")
 
 // The fake-spawn tests prove which branch runs; only a real child proves the platform
 // command line lookup works (#7885: the win32 branch shipped with zero Windows execution).

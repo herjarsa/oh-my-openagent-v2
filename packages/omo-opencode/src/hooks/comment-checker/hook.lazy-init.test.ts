@@ -1,4 +1,5 @@
 import { describe, expect, it, mock, afterAll } from "bun:test"
+import { createRequire } from "node:module"
 
 const startPendingCallCleanup = mock(() => {})
 const initializeCommentCheckerCli = mock(() => {})
@@ -11,11 +12,14 @@ mock.module("./cli-runner", () => ({
   processApplyPatchEditsWithCli: async () => {},
 }))
 
+// Spread the real module so this file-scoped mock never leaks a partial shape
+// into other test files sharing the process module registry; only the cleanup
+// starter stays mocked (that is what this file asserts on).
+const requireFromHere = createRequire(import.meta.url)
+const realPendingCalls = requireFromHere("./pending-calls")
 mock.module("./pending-calls", () => ({
-  registerPendingCall: () => {},
+  ...realPendingCalls,
   startPendingCallCleanup,
-  stopPendingCallCleanup: () => {},
-  takePendingCall: () => undefined,
 }))
 
 afterAll(() => {
