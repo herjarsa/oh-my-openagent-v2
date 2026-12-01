@@ -1,3 +1,4 @@
+﻿import type { AvailableSkill } from "../../agents/dynamic-agent-prompt-builder"
 import type { HookName, OhMyOpenCodeConfig } from "../../config"
 import type { BackgroundManager } from "../../features/background-agent"
 import type { MonitorManager } from "../../features/monitor"
@@ -18,8 +19,9 @@ export function createCoreHooks(args: {
   monitorManager?: MonitorManager
   isHookEnabled: (hookName: HookName) => boolean
   safeHookEnabled: boolean
+  availableSkills: AvailableSkill[]
 }) {
-  const { ctx, pluginConfig, modelCacheState, backgroundManager, modelFallbackControllerAccessor, monitorManager, isHookEnabled, safeHookEnabled } = args
+  const { ctx, pluginConfig, modelCacheState, backgroundManager, modelFallbackControllerAccessor, monitorManager, isHookEnabled, safeHookEnabled, availableSkills } = args
 
   const session = createSessionHooks({
     ctx,
@@ -45,6 +47,7 @@ export function createCoreHooks(args: {
     isHookEnabled: (name) => isHookEnabled(name as HookName),
     safeHookEnabled,
     monitorManager,
+    availableSkills,
   })
 
   return {

@@ -1,0 +1,312 @@
+import { describe, expect, it } from "bun:test"
+import { ECC_ROUTE_MARKER, formatEccRouteDirective, parseEccRouteDirective } from "./directive"
+import { ECC_INTENT_PATTERNS } from "./intent-patterns"
+import type { EccRoute } from "./router"
+import { routeEccIntent } from "./router"
+
+function allSkills(): ReadonlySet<string> {
+  return new Set(ECC_INTENT_PATTERNS.map((pattern) => pattern.skill))
+}
+
+function requireRoute(text: string, allowedSkills: ReadonlySet<string> = allSkills()): EccRoute {
+  const route = routeEccIntent(text, allowedSkills)
+  if (route === null) throw new Error(`expected a route for: ${text}`)
+  return route
+}
+
+interface IntentCase {
+  readonly sentence: string
+  readonly intent: string
+  readonly skill: string
+}
+
+const ENGLISH_CASES: readonly IntentCase[] = [
+  {
+    sentence: "Check the authentication token validation for security holes",
+    intent: "security",
+    skill: "security-review",
+  },
+  {
+    sentence: "Write a database migration to backfill the orders table",
+    intent: "migration",
+    skill: "database-migrations",
+  },
+  {
+    sentence: "The list endpoint feels slow, help me profile the latency",
+    intent: "performance",
+    skill: "benchmark-optimization-loop",
+  },
+  {
+    sentence: "Design a REST endpoint for the orders API contract",
+    intent: "api-design",
+    skill: "api-design",
+  },
+  {
+    sentence: "Add a Dockerfile and compose file for the container build",
+    intent: "infra",
+    skill: "docker-patterns",
+  },
+  {
+    sentence: "Build a React component with Tailwind styles",
+    intent: "frontend",
+    skill: "frontend-patterns",
+  },
+  {
+    sentence: "The login form fails with a stack trace when submitting",
+    intent: "debug",
+    skill: "agent-introspection-debugging",
+  },
+  {
+    sentence: "Everything is done, double check that the feature works",
+    intent: "verify-completion",
+    skill: "verification-loop",
+  },
+  {
+    sentence: "Refactor the payment module to extract a smaller helper",
+    intent: "refactor",
+    skill: "change-impact",
+  },
+  {
+    sentence: "Plan the approach for the new billing architecture",
+    intent: "plan",
+    skill: "blueprint",
+  },
+  {
+    sentence: "Look up the documentation for the Stripe webhook API",
+    intent: "docs",
+    skill: "documentation-lookup",
+  },
+  {
+    sentence: "Deploy the release to production with a canary rollout",
+    intent: "release",
+    skill: "deployment-patterns",
+  },
+  {
+    sentence: "Please review this PR for merge",
+    intent: "review",
+    skill: "delivery-gate",
+  },
+  {
+    sentence: "Research the available caching libraries and compare them",
+    intent: "research",
+    skill: "deep-research",
+  },
+  {
+    sentence: "This repo is unfamiliar to me, walk me through the code",
+    intent: "onboarding",
+    skill: "codebase-onboarding",
+  },
+  {
+    sentence: "Implement a retry helper for the queue",
+    intent: "implement",
+    skill: "tdd-workflow",
+  },
+]
+
+describe("routeEccIntent", () => {
+  describe("english intents", () => {
+    for (const testCase of ENGLISH_CASES) {
+      it(`routes ${testCase.intent} requests to ${testCase.skill}`, () => {
+        // given
+        const allowedSkills = allSkills()
+
+        // when
+        const route = requireRoute(testCase.sentence, allowedSkills)
+
+        // then
+        expect(route.intent).toBe(testCase.intent)
+        expect(route.skill).toBe(testCase.skill)
+        expect(testCase.sentence.toLowerCase()).toContain(route.matched.toLowerCase())
+      })
+    }
+  })
+
+  describe("spanish intents", () => {
+    it("routes an implementation request to tdd-workflow", () => {
+      // given
+      const allowedSkills = allSkills()
+
+      // when
+      const route = requireRoute("implementa una función para validar el correo", allowedSkills)
+
+      // then
+      expect(route.skill).toBe("tdd-workflow")
+    })
+
+    it("routes a schema migration request to database-migrations", () => {
+      // given
+      const allowedSkills = allSkills()
+
+      // when
+      const route = requireRoute("necesito una migración del esquema de base de datos", allowedSkills)
+
+      // then
+      expect(route.skill).toBe("database-migrations")
+    })
+
+    it("routes a completion claim to verification-loop", () => {
+      // given
+      const allowedSkills = allSkills()
+
+      // when
+      const route = requireRoute("ya terminé, verifica que funciona", allowedSkills)
+
+      // then
+      expect(route.skill).toBe("verification-loop")
+    })
+
+    it("keeps api-design ahead of implement for endpoint work", () => {
+      // given
+      const allowedSkills = allSkills()
+
+      // when
+      const route = requireRoute("implementa un endpoint de login", allowedSkills)
+
+      // then
+      expect(route.skill).toBe("api-design")
+    })
+  })
+
+  describe("priority", () => {
+    it("routes auth work to security-review even when the request says implement", () => {
+      // given
+      const sentence = "implement a login with auth token validation"
+      const allowedSkills = allSkills()
+
+      // when
+      const route = requireRoute(sentence, allowedSkills)
+
+      // then
+      expect(route.intent).toBe("security")
+      expect(route.skill).toBe("security-review")
+    })
+
+    it("falls through to a lower-priority intent when the higher skill is not allowed", () => {
+      // given
+      const sentence = "implement a login with auth token validation"
+      const allowedSkills = new Set([...allSkills()].filter((skill) => skill !== "security-review"))
+
+      // when
+      const route = requireRoute(sentence, allowedSkills)
+
+      // then
+      expect(route.skill).toBe("tdd-workflow")
+      expect(route.intent).toBe("implement")
+    })
+
+    it("returns null when no skill is allowed", () => {
+      // given
+      const allowedSkills = new Set<string>()
+
+      // when
+      const route = routeEccIntent("implement a login with auth token validation", allowedSkills)
+
+      // then
+      expect(route).toBeNull()
+    })
+  })
+
+  describe("no route", () => {
+    it("returns null for text with no intent signal", () => {
+      // given
+      const allowedSkills = allSkills()
+
+      // when
+      const route = routeEccIntent("what is the weather today", allowedSkills)
+
+      // then
+      expect(route).toBeNull()
+    })
+
+    it("returns null for empty text", () => {
+      // when
+      const route = routeEccIntent("", allSkills())
+
+      // then
+      expect(route).toBeNull()
+    })
+
+    it("returns null for whitespace-only text", () => {
+      // when
+      const route = routeEccIntent("   \n\t ", allSkills())
+
+      // then
+      expect(route).toBeNull()
+    })
+  })
+})
+
+describe("ecc route directive", () => {
+  it("emits the exact marker line the qa harness parses", () => {
+    // given
+    const route: EccRoute = { intent: "security", skill: "security-review", matched: "auth" }
+
+    // when
+    const directive = formatEccRouteDirective(route)
+
+    // then
+    expect(directive).toBe(
+      `<!-- ${ECC_ROUTE_MARKER} intent=security skill=security-review -->\n` +
+        "ECC intent routing: this request matches intent `security`. " +
+        "Load the skill `security-review` with the `skill` tool before proceeding.",
+    )
+  })
+
+  it("round trips a routed intent and skill", () => {
+    // given
+    const route = requireRoute("Implement a retry helper for the queue")
+
+    // when
+    const parsed = parseEccRouteDirective(formatEccRouteDirective(route))
+
+    // then
+    expect(parsed?.intent).toBe(route.intent)
+    expect(parsed?.skill).toBe(route.skill)
+  })
+
+  it("parses the marker out of surrounding message text", () => {
+    // given
+    const route = requireRoute("necesito una migración del esquema de base de datos")
+    const message = `[Context]\n${formatEccRouteDirective(route)}\n\nuser text follows`
+
+    // when
+    const parsed = parseEccRouteDirective(message)
+
+    // then
+    expect(parsed).toEqual({ intent: route.intent, skill: route.skill, matched: "" })
+  })
+
+  it("returns null when no marker is present", () => {
+    // when
+    const parsed = parseEccRouteDirective("no marker here")
+
+    // then
+    expect(parsed).toBeNull()
+  })
+})
+
+describe("ecc intent router micro-fixes", () => {
+  it("routes a migrar request to database-migrations", () => {
+    // given
+    const allowedSkills = allSkills()
+
+    // when
+    const route = requireRoute("necesito migrar el esquema de usuarios", allowedSkills)
+
+    // then
+    expect(route.intent).toBe("migration")
+    expect(route.skill).toBe("database-migrations")
+  })
+
+  it("routes walk me through the codebase to codebase-onboarding", () => {
+    // given
+    const allowedSkills = allSkills()
+
+    // when
+    const route = requireRoute("Can you walk me through the codebase structure?", allowedSkills)
+
+    // then
+    expect(route.intent).toBe("onboarding")
+    expect(route.skill).toBe("codebase-onboarding")
+  })
+})

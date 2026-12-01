@@ -1,0 +1,102 @@
+name: ECC QA
+
+# The ECC pack (skills, agents, commands, guards) is proven live, not by unit
+# tests: the driver boots a real `opencode serve` session and probes six profile
+# configurations. Run it on every pull request so a broken pack fails the build
+# instead of landing silently.
+
+on:
+  pull_request:
+  push:
+    branches: [chore/fork-npm-publish]
+  workflow_dispatch:
+
+concurrency:
+  group: ecc-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ecc-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-1.4.2-${{ hashFiles('bun.lock') }}
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Build plugin
+        run: bun run build
+
+      - name: Verify the ECC pack reached dist
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f dist/index.js || { echo "::error::dist/index.js is missing"; exit 1; }
+          test -d dist/ecc-agents || { echo "::error::dist/ecc-agents is missing; the ECC pack did not materialize"; exit 1; }
+
+      - name: Build the QA image
+        shell: bash
+        run: docker build -t omo-qa-1177 -f .devcontainer/ecc-qa.Dockerfile .
+
+      - name: Run the ECC profile matrix
+        shell: bash
+        run: bun run qa:ecc -- --docker omo-qa-1177 --out "$RUNNER_TEMP/ecc-qa"
+
+      - name: Publish the ECC QA report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ecc-qa-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ecc-qa/
+          if-no-files-found: warn
+          overwrite: false
+
+      - name: Summarize the ECC QA report
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/ecc-qa/ecc-qa.json"
+          if [ ! -f "$report" ]; then
+            echo "No \`ecc-qa.json\` was produced; the matrix did not reach the report." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "### ECC QA cases"
+            echo
+            echo "| Case | Result |"
+            echo "| --- | --- |"
+            jq -r '.cases[] | "| `" + .case + "` | " + (if ([.checks[].ok] | all) then "PASS" else "FAIL" end) + " |"' "$report"
+            echo
+            jq -r '"Passed \(.passed) of \(.passed + .failed) cases."' "$report"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: ECC live QA
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Builds the plugin and runs the six live ECC profile cases against opencode 1.17.7 in the `omo-qa-1177` image.
+            - Publishes the `ecc-qa-${{ github.run_id }}-${{ github.run_attempt }}` artifact with `ecc-qa.json`, the per-case session messages and the server logs.
+            - Fails when any case fails or when the sandbox changes the host session count.
+          JOB_SUMMARY_NEXT: Download the artifact, read `ecc-qa.json`, then the failing case's `*.messages.json` and `*.serve.log`.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

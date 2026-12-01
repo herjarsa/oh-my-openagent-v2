@@ -1,0 +1,151 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import type { Message, Part } from "@opencode-ai/sdk"
+import {
+  _resetForTesting,
+  subagentSessions,
+} from "../../features/claude-code-session-state"
+import { ECC_ROUTE_MARKER, parseEccRouteDirective } from "./directive"
+import { createEccIntentRouterHook } from "./hook"
+
+type MessageWithParts = {
+  info: Message
+  parts: Part[]
+}
+
+function createUserTurn(
+  sessionID: string,
+  text: string,
+  options: { id?: string; agent?: string } = {},
+): MessageWithParts {
+  const messageID = options.id ?? `msg_${sessionID}`
+  return {
+    info: {
+      id: messageID,
+      sessionID,
+      role: "user",
+      time: { created: 1 },
+      agent: options.agent ?? "sisyphus",
+      model: { providerID: "test", modelID: "test" },
+    },
+    parts: [{
+      id: `prt_${messageID}`,
+      sessionID,
+      messageID,
+      type: "text",
+      text,
+    }],
+  }
+}
+
+function routeParts(messages: MessageWithParts[]): Part[] {
+  return messages.flatMap((message) => message.parts).filter(
+    (part) => part.type === "text" && part.id.startsWith("prt_ecc_route_"),
+  )
+}
+
+async function transformMessages(
+  hook: ReturnType<typeof createEccIntentRouterHook>,
+  messages: MessageWithParts[],
+): Promise<void> {
+  await hook["experimental.chat.messages.transform"]({}, { messages })
+}
+
+afterEach(() => {
+  _resetForTesting()
+})
+
+describe("ecc-intent-router hook", () => {
+  test("#given an implement request with tdd-workflow allowed #when messages transform runs #then a route directive part is emitted", async () => {
+    // given
+    const hook = createEccIntentRouterHook({ allowedSkills: new Set(["tdd-workflow", "api-design"]) })
+    const messages = [createUserTurn("route-session", "implement a rate limiter for the API")]
+
+    // when
+    await transformMessages(hook, messages)
+
+    // then
+    const routed = routeParts(messages)
+    expect(routed).toHaveLength(1)
+    const text = routed[0]?.type === "text" ? routed[0].text : ""
+    expect(text).toContain(ECC_ROUTE_MARKER)
+    expect(text).toContain("tdd-workflow")
+    expect(parseEccRouteDirective(text)?.skill).toBe("tdd-workflow")
+  })
+
+  test("#given the matched skill is not allowed #when messages transform runs #then no part is emitted", async () => {
+    // given
+    const hook = createEccIntentRouterHook({ allowedSkills: new Set(["api-design"]) })
+    const messages = [createUserTurn("disallowed-session", "implement a rate limiter for the API")]
+
+    // when
+    await transformMessages(hook, messages)
+
+    // then
+    expect(routeParts(messages)).toHaveLength(0)
+  })
+
+  test("#given text with no intent signal #when messages transform runs #then no part is emitted", async () => {
+    // given
+    const hook = createEccIntentRouterHook({ allowedSkills: new Set(["tdd-workflow"]) })
+    const messages = [createUserTurn("no-intent-session", "what is the weather today")]
+
+    // when
+    await transformMessages(hook, messages)
+
+    // then
+    expect(routeParts(messages)).toHaveLength(0)
+  })
+
+  test("#given a subagent session #when messages transform runs #then no part is emitted", async () => {
+    // given
+    const hook = createEccIntentRouterHook({ allowedSkills: new Set(["tdd-workflow"]) })
+    const sessionID = "subagent-session"
+    const messages = [createUserTurn(sessionID, "implement a rate limiter for the API")]
+    subagentSessions.add(sessionID)
+
+    try {
+      // when
+      await transformMessages(hook, messages)
+
+      // then
+      expect(routeParts(messages)).toHaveLength(0)
+    } finally {
+      subagentSessions.delete(sessionID)
+    }
+  })
+
+  test("#given a system directive or slash command #when messages transform runs #then no part is emitted", async () => {
+    // given
+    const hook = createEccIntentRouterHook({
+      allowedSkills: new Set(["tdd-workflow", "delivery-gate"]),
+    })
+    const directiveMessages = [createUserTurn(
+      "directive-session",
+      "[SYSTEM DIRECTIVE: OH-MY-OPENCODE - TODO CONTINUATION]\nimplement the retry helper",
+    )]
+    const slashMessages = [createUserTurn("slash-session", "/review this pr for merge")]
+
+    // when
+    await transformMessages(hook, directiveMessages)
+    await transformMessages(hook, slashMessages)
+
+    // then
+    expect(routeParts(directiveMessages)).toHaveLength(0)
+    expect(routeParts(slashMessages)).toHaveLength(0)
+  })
+
+  test("#given the transform runs twice on the same payload #when routing fires #then exactly one part with the stable id exists", async () => {
+    // given
+    const hook = createEccIntentRouterHook({ allowedSkills: new Set(["tdd-workflow"]) })
+    const messages = [createUserTurn("idem-session", "implement a rate limiter for the API", { id: "msg_idem" })]
+
+    // when
+    await transformMessages(hook, messages)
+    await transformMessages(hook, messages)
+
+    // then
+    const routed = routeParts(messages)
+    expect(routed).toHaveLength(1)
+    expect(routed[0]?.id).toBe("prt_ecc_route_msg_idem")
+  })
+})
