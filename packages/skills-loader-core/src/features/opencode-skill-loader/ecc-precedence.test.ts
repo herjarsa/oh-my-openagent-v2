@@ -7,6 +7,7 @@ import type { CommandDefinition } from "@oh-my-opencode/claude-code-compat-core/
 import type { BuiltinSkill } from "../builtin-skills/types"
 import { extractSkillTemplate } from "./loaded-skill-template-extractor"
 import { mergeSkills } from "./merger"
+import { skillPriority } from "./merger/scope-priority"
 import { deduplicateSkillsByName } from "./skill-deduplication"
 import type { LoadedSkill, SkillScope } from "./types"
 
@@ -106,6 +107,66 @@ describe("ECC origin precedence", () => {
       // then both merge paths pick the same winner
       expect(viaMerge.definition.description).toBe(viaDedupe.definition.description)
       expect(viaMerge.eccOrigin).toBe(viaDedupe.eccOrigin)
+    })
+  })
+
+  describe("shared precedence rule", () => {
+    const SCOPES: SkillScope[] = [
+      "builtin",
+      "shared",
+      "config",
+      "user",
+      "project",
+      "opencode",
+      "opencode-project",
+    ]
+
+    it("picks the same winner for every scope pair, whatever the input order", () => {
+      for (const leftScope of SCOPES) {
+        for (const rightScope of SCOPES) {
+          const left = createLoadedSkill(leftScope, "tie", `${leftScope} body`)
+          const right = createLoadedSkill(rightScope, "tie", `${rightScope} body`)
+          const leftRank = skillPriority(left)
+          const rightRank = skillPriority(right)
+          // equal ranks legitimately fall back to the caller's order
+          if (leftRank === rightRank) continue
+          const expected = leftRank > rightRank ? left : right
+
+          for (const inputs of [[left, right], [right, left]]) {
+            const [viaDedupe] = deduplicateSkillsByName(inputs)
+            expect(viaDedupe.definition.description).toBe(expected.definition.description)
+          }
+
+          const viaMergePaths = [
+            mergeSkills([], undefined, [], [left], [right], [], []),
+            mergeSkills([], undefined, [], [right], [left], [], []),
+          ]
+          for (const [viaMerge] of viaMergePaths) {
+            expect(viaMerge.definition.description).toBe(expected.definition.description)
+          }
+        }
+      }
+    })
+
+    it("lets an opencode global skill outrank a legacy project skill in both paths", () => {
+      // loader-deduplication.test.ts pins this for discoverSkills; mergeSkills
+      // used to disagree and hand the name to the project skill instead.
+      const global = createLoadedSkill("opencode", "global-over-project", "opencode-global body")
+      const project = createLoadedSkill("project", "global-over-project", "claude project body")
+
+      const [viaDedupe] = deduplicateSkillsByName([global, project])
+      const [viaMerge] = mergeSkills([], undefined, [], [], [global], [project], [])
+
+      expect(viaDedupe.scope).toBe("opencode")
+      expect(viaMerge.scope).toBe("opencode")
+      expect(viaMerge.definition.description).toBe(viaDedupe.definition.description)
+    })
+
+    it("keeps the pinned opencode-project > opencode > project order", () => {
+      const rank = (scope: SkillScope) => skillPriority(createLoadedSkill(scope, "x", "d"))
+
+      expect(rank("opencode-project")).toBeGreaterThan(rank("opencode"))
+      expect(rank("opencode")).toBeGreaterThan(rank("project"))
     })
   })
 

@@ -1,12 +1,23 @@
 import type { LoadedSkill, SkillScope } from "../types"
 
+/**
+ * The single rank table behind both merge paths (`mergeSkills` for the skill
+ * context, `deduplicateSkillsByName` for discovery).
+ *
+ * The numbers mirror the order those paths list their sources in, and
+ * `loader-deduplication.test.ts` pins the two claims that were previously only
+ * expressible as list positions: `opencode-project > opencode > project`, and
+ * an OpenCode global skill outranks a legacy Claude project skill. Ranking
+ * `project` above `opencode` — as this table once did — made the ordered path
+ * and the priority path pick different winners for the same pair of skills.
+ */
 export const SCOPE_PRIORITY: Record<SkillScope, number> = {
   builtin: 1,
   shared: 1,
   config: 2,
   user: 3,
-  opencode: 4,
-  project: 5,
+  project: 4,
+  opencode: 5,
   "opencode-project": 6,
 }
 
@@ -25,4 +36,17 @@ export const ECC_ORIGIN_PRIORITY: number = SCOPE_PRIORITY.config
 export function skillPriority(skill: Pick<LoadedSkill, "scope" | "eccOrigin">): number {
   const scopePriority = SCOPE_PRIORITY[skill.scope]
   return skill.eccOrigin ? Math.max(scopePriority, ECC_ORIGIN_PRIORITY) : scopePriority
+}
+
+/**
+ * The one precedence rule both paths apply: a candidate replaces the incumbent
+ * only when it ranks strictly higher. Equal ranks keep whatever the caller
+ * listed first, which is how same-scope duplicates (two directories of one
+ * scope, or two `config` sources) stay ordered by discovery position.
+ */
+export function outranks(
+  candidate: Pick<LoadedSkill, "scope" | "eccOrigin">,
+  incumbent: Pick<LoadedSkill, "scope" | "eccOrigin">,
+): boolean {
+  return skillPriority(candidate) > skillPriority(incumbent)
 }
