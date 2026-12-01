@@ -1,6 +1,8 @@
 import { afterEach, describe, it, expect } from "bun:test"
 
 import { createMessagesTransformHandler } from "./messages-transform"
+import { createEccIntentRouterHook } from "../hooks/ecc-intent-router/hook"
+import { ECC_ROUTE_MARKER, parseEccRouteDirective } from "../hooks/ecc-intent-router/directive"
 import { createCategorySkillReminderHook } from "../hooks/category-skill-reminder"
 import { createToolPairValidatorHook } from "../hooks/tool-pair-validator/hook"
 import { _resetForTesting, updateSessionAgent } from "../features/claude-code-session-state"
@@ -56,6 +58,7 @@ function makeHooks(overrides: {
   thinkingBlock?: TransformHook
   toolPair?: TransformHook
   categorySkill?: TransformHook
+  ecc?: TransformHook
 }): CreatedHooks {
   return {
     btwSideContextInjector: overrides.btw ? makeHook(overrides.btw) : undefined,
@@ -65,6 +68,7 @@ function makeHooks(overrides: {
     thinkingBlockValidator: overrides.thinkingBlock ? makeHook(overrides.thinkingBlock) : undefined,
     toolPairValidator: overrides.toolPair ? makeHook(overrides.toolPair) : undefined,
     categorySkillReminder: overrides.categorySkill ? makeHook(overrides.categorySkill) : undefined,
+    eccIntentRouter: overrides.ecc ? makeHook(overrides.ecc) : undefined,
   } as CreatedHooks
 }
 
@@ -807,11 +811,118 @@ describe("createMessagesTransformHandler", () => {
   })
 })
 
+
+describe("ecc single-mandate arbitration", () => {
+  const ROUTE_PART_PREFIX = "prt_ecc_route_"
+
+  function createRoutableTurn(sessionID = "ses_arbitration"): TestMessage {
+    return {
+      info: { id: `msg_${sessionID}`, role: "user", sessionID, agent: "sisyphus" },
+      parts: [{ id: `prt_real_${sessionID}`, type: "text", text: "implement a rate limiter for the API" }],
+    }
+  }
+
+  function routeParts(messages: TestMessage[]): TestPart[] {
+    return messages
+      .flatMap((message) => message.parts)
+      .filter((part) => typeof part.id === "string" && part.id.startsWith(ROUTE_PART_PREFIX))
+  }
+
+  function createArbitrationHooks(overrides: Parameters<typeof makeHooks>[0] = {}): CreatedHooks {
+    return {
+      ...makeHooks(overrides),
+      eccIntentRouter: makeHook(createRealEccRouter()),
+    } as CreatedHooks
+  }
+
+  it("#given an ultrawork banner already injected #when a would-route prompt is transformed #then only one mandate exists", async () => {
+    //#given
+    const messages: TestMessage[] = [createRoutableTurn()]
+    messages[0]?.parts.push({
+      id: "prt_ultrawork_banner",
+      type: "text",
+      synthetic: true,
+      text: "<ultrawork-mode>\nMANDATORY: follow the ultrawork protocol\n</ultrawork-mode>",
+    })
+
+    //#when
+    await runHandler(createArbitrationHooks(), messages)
+
+    //#then
+    expect(routeParts(messages)).toHaveLength(0)
+    const mandates = messages[0]?.parts.filter(
+      (part) => part.type === "text" && part.text?.includes("<ultrawork-mode>") === true,
+    )
+    expect(mandates).toHaveLength(1)
+  })
+
+  it("#given a keyword-detector mode banner inside the user text #when the transform runs #then the ecc router stands down", async () => {
+    //#given
+    const messages: TestMessage[] = [createRoutableTurn("ses_arbitration_text")]
+    messages[0]?.parts.push({
+      id: "prt_team_banner",
+      type: "text",
+      text: "[team-mode]\nTeam-mode reference detected. Orchestrate via team_* tools",
+    })
+
+    //#when
+    await runHandler(createArbitrationHooks(), messages)
+
+    //#then
+    expect(routeParts(messages)).toHaveLength(0)
+  })
+
+  it("#given the category reminder queues a mandate in the same pass #when the transform runs #then the ecc router stands down", async () => {
+    //#given
+    const sessionID = "ses_arbitration_reminder"
+    const categorySkillReminder = createCategorySkillReminderHook({} as never)
+    updateSessionAgent(sessionID, "Sisyphus")
+    for (const [index, tool] of ["read", "grep", "glob"].entries()) {
+      await categorySkillReminder["tool.execute.after"](
+        { tool, sessionID, callID: `call_${index}` },
+        { title: tool, output: "unchanged", metadata: {} },
+      )
+    }
+    const hooks = {
+      ...createArbitrationHooks({}),
+      categorySkillReminder,
+    } as CreatedHooks
+    const messages: TestMessage[] = [createRoutableTurn(sessionID)]
+
+    //#when
+    await runHandler(hooks, messages)
+
+    //#then
+    expect(messages[0]?.parts[0]?.id).toBe(`prt_category_skill_reminder_msg_${sessionID}`)
+    expect(routeParts(messages)).toHaveLength(0)
+  })
+
+  it("#given no mode directive #when a would-route prompt is transformed #then the ecc router still emits exactly one route mandate", async () => {
+    //#given
+    const messages: TestMessage[] = [createRoutableTurn("ses_arbitration_router_only")]
+
+    //#when
+    await runHandler(createArbitrationHooks(), messages)
+
+    //#then
+    const routed = routeParts(messages)
+    expect(routed).toHaveLength(1)
+    const text = routed[0]?.text ?? ""
+    expect(text).toContain(ECC_ROUTE_MARKER)
+    expect(parseEccRouteDirective(text)?.skill).toBe("tdd-workflow")
+  })
+})
+
 function createRealToolPairValidator(): TransformHook {
   const validator = createToolPairValidatorHook()
   const handler = validator["experimental.chat.messages.transform"]
   if (!handler) throw new Error("validator missing transform")
   return handler as never
+}
+
+function createRealEccRouter(): TransformHook {
+  const hook = createEccIntentRouterHook({ allowedSkills: new Set(["tdd-workflow", "api-design"]) })
+  return hook["experimental.chat.messages.transform"] as never
 }
 
 function createRunningToolPart(callID: string): TestPart {
