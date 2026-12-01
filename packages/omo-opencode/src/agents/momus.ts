@@ -291,7 +291,8 @@ The following Everything Claude Code (ECC) skills are available and relevant to 
 
 > These are capabilities, not suggestions. When a trigger matches, load the skill via the \`skill\` tool and follow it. ECC rules (common + typescript) are also auto-injected into context when reading/editing files.`
 
-export function createMomusAgent(model: string): AgentConfig {
+export function createMomusAgent(model: string, eccEnabled = true): AgentConfig {
+  const eccNote = eccEnabled ? MOMUS_ECC_NOTE : ""
   const restrictions = createAgentToolRestrictions([
     "write",
     "edit",
@@ -305,13 +306,13 @@ export function createMomusAgent(model: string): AgentConfig {
     model,
     temperature: 0.1,
     ...restrictions,
-    prompt: MOMUS_DEFAULT_PROMPT + MOMUS_ECC_NOTE,
+    prompt: MOMUS_DEFAULT_PROMPT + eccNote,
   } as AgentConfig;
 
   if (isGpt5_6Model(model) || isGpt6Model(model)) {
     return {
       ...base,
-      prompt: MOMUS_GPT_5_6_PROMPT + MOMUS_ECC_NOTE,
+      prompt: MOMUS_GPT_5_6_PROMPT + eccNote,
       reasoningEffort: "high",
       textVerbosity: "high",
     } as AgentConfig;
@@ -320,7 +321,7 @@ export function createMomusAgent(model: string): AgentConfig {
   if (isGptModel(model)) {
     return {
       ...base,
-      prompt: MOMUS_GPT_PROMPT + MOMUS_ECC_NOTE,
+      prompt: MOMUS_GPT_PROMPT + eccNote,
       reasoningEffort: "medium",
       textVerbosity: "high",
     } as AgentConfig;

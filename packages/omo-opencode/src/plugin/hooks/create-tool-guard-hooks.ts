@@ -124,6 +124,8 @@ export function createToolGuardHooks(args: {
 
   const cc = pluginConfig.claude_code
   const skipClaudeUserRules = cc?.hooks === false
+  const hasEccProfiles = resolveEccProfiles(pluginConfig.ecc_profiles).length > 0
+  const eccRulesRoot = hasEccProfiles ? (eccRulesRootPath() ?? null) : null
   const rulesInjector = isHookEnabled("rules-injector")
     ? safeHook("rules-injector", () =>
         createRulesInjectorHook(ctx, modelCacheState, buildRulesInjectorOptions({ skipClaudeUserRules, eccRulesRoot })))
@@ -178,8 +180,6 @@ export function createToolGuardHooks(args: {
     ? safeHook("notepad-write-guard", () => createNotepadWriteGuardHook())
     : null
 
-  const hasEccProfiles = resolveEccProfiles(pluginConfig.ecc_profiles).length > 0
-  const eccRulesRoot = hasEccProfiles ? (eccRulesRootPath() ?? null) : null
   const commitQualityGuard = isHookEnabled("commit-quality-guard") && hasEccProfiles
     ? safeHook("commit-quality-guard", () => createCommitQualityGuardHook(ctx))
     : null

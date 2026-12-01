@@ -25,6 +25,7 @@ type AssembleAgentConfigParams = {
   currentModel: string | undefined;
   useTaskSystem: boolean;
   disabledAgentNames: ReadonlySet<string>;
+  eccEnabled?: boolean;
 };
 
 type AssemblyResult = {
@@ -103,7 +104,7 @@ function orderedCustomAgentSources(
 async function createCoreAgentConfig(
   params: AssembleAgentConfigParams,
 ): Promise<Record<string, unknown>> {
-  const { builtinAgents, pluginConfig, sources, currentModel, useTaskSystem } = params;
+  const { builtinAgents, pluginConfig, sources, currentModel, useTaskSystem, eccEnabled = true } = params;
   const agentConfig: Record<string, unknown> = {
     sisyphus: builtinAgents.sisyphus,
   };
@@ -121,6 +122,7 @@ async function createCoreAgentConfig(
       userCategories: pluginConfig.categories,
       currentModel,
       disabledTools: pluginConfig.disabled_tools,
+      eccEnabled,
     });
   }
 
@@ -132,6 +134,7 @@ async function createCoreAgentConfig(
     pluginConfig.agents?.["sisyphus-junior"],
     (builtinAgents.atlas as { model?: string } | undefined)?.model,
     useTaskSystem,
+    eccEnabled,
   );
 
   return agentConfig;

@@ -110,7 +110,8 @@ export function buildSisyphusJuniorPrompt(
 export function createSisyphusJuniorAgentWithOverrides(
   override: AgentOverrideConfig | undefined,
   systemDefaultModel?: string,
-  useTaskSystem = false
+  useTaskSystem = false,
+  eccEnabled = true
 ): AgentConfig {
   if (override?.disable) {
     override = undefined
@@ -133,7 +134,10 @@ The following Everything Claude Code (ECC) skills are available and relevant to 
 - agent-self-evaluation - Reviewing your own work before reporting done.
 
 > These are capabilities, not suggestions. When a trigger matches, load the skill via the skill tool and follow it. ECC rules (common + typescript) are also auto-injected into context when reading/editing files.`
-  const prompt = buildSisyphusJuniorPrompt(model, useTaskSystem) + eccNote + (promptAppend ? "\n\n" + promptAppend : "")
+  const prompt =
+    buildSisyphusJuniorPrompt(model, useTaskSystem) +
+    (eccEnabled ? eccNote : "") +
+    (promptAppend ? "\n\n" + promptAppend : "")
   const blockedTools = BLOCKED_TOOLS
 
   const baseRestrictions = createAgentToolRestrictions(blockedTools)

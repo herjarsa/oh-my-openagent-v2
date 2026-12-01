@@ -82,14 +82,16 @@ describe("createSkillContext", () => {
         description: expect.stringContaining("security research"),
         location: "plugin",
       })
-      // The vendored ECC skill wins the name tie against the builtin
-      // (config layer outranks builtin), so the exposed skill is the ECC
-      // one: origin path under ecc-skills, ecc flag set, config scope prefix.
+      // The vendored ECC skill wins the name tie against the builtin through the
+      // explicit ECC origin rank, so the exposed skill is the ECC one: origin
+      // path under ecc-skills and the ecc flag set. The scope LABEL stays
+      // `shared` on purpose (the plan rejects relabeling ECC as `config`: that
+      // would also reroute template extraction and change a user-visible label).
       const mergedSecurityReview = result.mergedSkills.find((skill) => skill.name === "security-review")
       expect(mergedSecurityReview?.path ?? mergedSecurityReview?.resolvedPath).toContain("ecc-skills")
       expect(result.availableSkills).toContainEqual({
         name: "security-review",
-        description: expect.stringContaining("(config - Skill)"),
+        description: expect.stringContaining("(shared - Skill)"),
         location: "plugin",
         ecc: true,
       })
