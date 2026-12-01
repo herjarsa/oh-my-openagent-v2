@@ -12,13 +12,15 @@ import type { CommandFrontmatter } from "../../features/claude-code-command-load
 import { isMarkdownFile } from "../../shared/file-utils"
 import { getClaudeConfigDir } from "../../shared/claude-config-dir"
 import { log } from "../../shared/logger"
-import { eccCommandsRootPath } from "@oh-my-opencode/skills-loader-core"
+import { eccCommandsRootPath, isEccEnabled } from "@oh-my-opencode/skills-loader-core"
 import { loadBuiltinCommands } from "../../features/builtin-commands/commands"
 import type { CommandInfo, CommandMetadata, CommandScope } from "./types"
 
 export interface CommandDiscoveryOptions {
   pluginsEnabled?: boolean
   enabledPluginsOverride?: Record<string, boolean>
+  /** ECC skill profiles; an explicit empty array disables the vendored ECC commands. */
+  eccProfiles?: readonly string[]
 }
 
 const NESTED_COMMAND_SEPARATOR = "/"
@@ -140,7 +142,7 @@ export function discoverCommandsSync(
   const opencodeProjectCommands = opencodeProjectDirs.flatMap((commandsDir) =>
     discoverCommandsFromDir(commandsDir, "opencode-project"),
   )
-  const eccCommandsRoot = eccCommandsRootPath()
+  const eccCommandsRoot = isEccEnabled(options?.eccProfiles) ? eccCommandsRootPath() : undefined
   const eccCommands = eccCommandsRoot ? discoverCommandsFromDir(eccCommandsRoot, "plugin") : []
   const pluginCommands = discoverPluginCommands(options)
 

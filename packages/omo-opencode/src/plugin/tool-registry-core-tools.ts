@@ -110,6 +110,7 @@ export function createCoreTools(args: {
   const commands = factories.discoverCommandsSync(ctx.directory, {
     pluginsEnabled: pluginConfig.claude_code?.plugins ?? true,
     enabledPluginsOverride: pluginConfig.claude_code?.plugins_override,
+    eccProfiles: pluginConfig.ecc_profiles,
   })
   const skillTool = factories.createSkillTool({
     directory: ctx.directory,
