@@ -10,9 +10,11 @@
 // which sources script/agent/qa-sandbox.sh first.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
+import net from "node:net"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { servedBodyIdentical } from "./body-identity.mjs"
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const args = parseArgs(process.argv.slice(2))
@@ -30,8 +32,9 @@ function parseArgs(argv) {
     if (value === "--assert") parsed.assert = true
     else if (value === "--repo") parsed.repo = argv[++index]
     else if (value === "--out") parsed.out = argv[++index]
+    else if (value === "--case") parsed.case = argv[++index]
     else if (value === "--help" || value === "-h") {
-      console.log("usage: probe.mjs [--repo <dir>] [--out <dir>] [--assert]")
+      console.log("usage: probe.mjs [--repo <dir>] [--out <dir>] [--case <slug>] [--assert]")
       process.exit(0)
     } else {
       throw new Error(`unknown argument: ${value}`)
@@ -60,6 +63,13 @@ function eccSkillMarker() {
   const body = fs.readFileSync(skillPath, "utf8").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "")
   const heading = body.split(/\r?\n/).find((line) => line.startsWith("# "))
   return (heading ?? SKILL_NAME).trim()
+}
+
+function eccSkillSource(name) {
+  const nested = join(REPO, "dist", "ecc-skills", name, "SKILL.md")
+  if (fs.existsSync(nested)) return fs.readFileSync(nested, "utf8")
+  const flat = join(REPO, "dist", "ecc-skills", name + ".md")
+  return fs.existsSync(flat) ? fs.readFileSync(flat, "utf8") : null
 }
 
 function materializePlugin(root) {
@@ -96,6 +106,22 @@ function writeOpencodeConfig(pluginPath, fakePort) {
     },
   }
   fs.writeFileSync(join(configDirectory, "opencode.json"), JSON.stringify(config, null, 2))
+}
+
+// The fixed base ports this script used to hardcode (4600/4740 + case index) collide
+// with whatever else the host is running, and a stranger answering /agent looks
+// exactly like "the plugin never booted". Reserve an ephemeral port per case instead.
+async function reservePort() {
+  return await new Promise((resolvePort, rejectPort) => {
+    const server = net.createServer()
+    server.unref()
+    server.on("error", rejectPort)
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address()
+      const port = address && typeof address === "object" ? address.port : 0
+      server.close(() => resolvePort(port))
+    })
+  })
 }
 
 async function waitForHealth(port, timeoutMs = 10_000) {
@@ -140,15 +166,25 @@ async function postJson(url, body) {
 
 async function waitForServer(port, child, logPath, timeoutMs = 120_000) {
   const deadline = Date.now() + timeoutMs
+  let lastStatus = 0
+  let lastBodyHead = "no response yet"
   while (Date.now() < deadline) {
     if (child.exitCode !== null) break
-    const agents = await getJson(`http://127.0.0.1:${port}/agent`)
-    const list = Array.isArray(agents) ? agents : agents?.data
-    if (Array.isArray(list) && list.length > 0) return { ready: true, agents: list }
+    try {
+      const response = await fetch("http://127.0.0.1:" + port + "/agent")
+      lastStatus = response.status
+      const text = await response.text()
+      lastBodyHead = text.slice(0, 300)
+      const parsed = JSON.parse(text)
+      const list = Array.isArray(parsed) ? parsed : parsed?.data
+      if (Array.isArray(list) && list.length > 0) return { ready: true, agents: list }
+    } catch (error) {
+      lastBodyHead = "unreadable response: " + String(error)
+    }
     await sleep(1_000)
   }
-  const log = fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8").split("\n").slice(-25).join("\n") : ""
-  return { ready: false, agents: [], log }
+  const log = fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8").split(String.fromCharCode(10)).slice(-25).join(String.fromCharCode(10)) : ""
+  return { ready: false, agents: [], log, lastStatus, lastBodyHead }
 }
 
 function collectToolResults(value, collected = []) {
@@ -255,8 +291,8 @@ async function runCase(spec, index, pluginPath, root) {
     )
   }
 
-  const serverPort = 4_740 + index
-  const fakePort = 4_600 + index
+  const serverPort = await reservePort()
+  const fakePort = await reservePort()
   const logPath = join(OUT, `${spec.slug}.serve.log`)
   writeOpencodeConfig(pluginPath, fakePort)
   const server = spawn(
@@ -278,6 +314,7 @@ async function runCase(spec, index, pluginPath, root) {
       ready: false,
       error: "opencode serve did not answer /agent",
       logTail: started.log,
+      diagnostics: { status: started.lastStatus, bodyHead: started.lastBodyHead },
       facts: {},
       checks: [{ name: "server ready", ok: false, expected: true, actual: false }],
     }
@@ -330,7 +367,14 @@ async function runCase(spec, index, pluginPath, root) {
   if (server.exitCode === null) server.kill("SIGKILL")
   logStream.end()
 
+  const servedSource = routedSkillName === undefined ? null : eccSkillSource(routedSkillName)
+  const bodyIdentity = servedSource === null
+    ? { ok: false, reason: routedSkillName === undefined ? "no skill was invoked" : "no ECC source for " + routedSkillName }
+    : servedBodyIdentical(skillOutput, servedSource)
+
   const facts = {
+    serverPort,
+    fakePort,
     agents: started.agents.length,
     eccAgents: eccAgentCount,
     guideAgents,
@@ -342,6 +386,9 @@ async function runCase(spec, index, pluginPath, root) {
         !/not found|unknown skill|no such skill/i.test(result.output),
     ),
     eccSkillBody: skillOutput.includes(eccMarker),
+    servedBodyIdentity: bodyIdentity.ok,
+    servedBodyIdentityReason: bodyIdentity.reason,
+    servedBodyIdentitySkill: routedSkillName ?? null,
     userSkillBody: skillOutput.includes(USER_SKILL_MARKER),
     destructiveBlocked: /blocked|denied|refus|forbid|destructive/i.test(bashOutput),
     turnCompleted: sessionText.includes("QA_TURN_COMPLETE"),
@@ -374,6 +421,7 @@ const CASES = [
     expect: [
       ["verification-loop resolves", (result, facts) => result.ready && facts.skillResolved],
       ["served body is the vendored ECC skill", (_result, facts) => facts.eccSkillBody],
+      ["served body is byte-identical to its ECC source", (_result, facts) => facts.servedBodyIdentity === true],
       ["turn completes", (_result, facts) => facts.turnCompleted],
     ],
   },
@@ -433,6 +481,7 @@ const CASES = [
       ["directive-names-tdd-workflow", (_result, facts) => facts.directiveSkills.includes("tdd-workflow")],
       ["skill-invoked-tdd-workflow", (_result, facts) => facts.routedSkillName === "tdd-workflow"],
       ["tdd-workflow resolves end to end", (result, facts) => result.ready && facts.skillResolved],
+      ["served body is byte-identical to its ECC source", (_result, facts) => facts.servedBodyIdentity === true],
     ],
   },
   {
@@ -444,6 +493,7 @@ const CASES = [
       ["directive-names-verification-loop", (_result, facts) => facts.directiveSkills.includes("verification-loop")],
       ["skill-invoked-verification-loop", (_result, facts) => facts.routedSkillName === "verification-loop"],
       ["verification-loop resolves end to end", (result, facts) => result.ready && facts.skillResolved],
+      ["served body is byte-identical to its ECC source", (_result, facts) => facts.servedBodyIdentity === true],
     ],
   },
   {
@@ -455,6 +505,21 @@ const CASES = [
       ["directive-names-security-review", (_result, facts) => facts.directiveSkills.includes("security-review")],
       ["skill-invoked-security-review", (_result, facts) => facts.routedSkillName === "security-review"],
       ["security-review resolves end to end", (result, facts) => result.ready && facts.skillResolved],
+      ["served body is byte-identical to its ECC source", (_result, facts) => facts.servedBodyIdentity === true],
+    ],
+  },
+  {
+    slug: "offgate-would-route",
+    profiles: [],
+    prompt: "add auth token validation, check for injection",
+    fakeMode: "routed",
+    timeoutMs: 60_000,
+    expect: [
+      ["no route directive injected", (_result, facts) => facts.routeMarkerPresent === false],
+      ["no directive reached the probe LLM", (_result, facts) => facts.directiveSkills.length === 0],
+      ["no skill part invoked", (_result, facts) => facts.skillPartCount === 0],
+      ["no ECC agent note rendered", (_result, facts) => facts.guideAgents === 0],
+      ["no served ECC body", (_result, facts) => facts.servedBodyIdentity === false],
     ],
   },
   {
@@ -480,7 +545,8 @@ async function main() {
   const pluginPath = materializePlugin(sandboxRoot)
 
   const results = []
-  for (const [index, spec] of CASES.entries()) {
+  const specs = args.case === undefined ? CASES : CASES.filter((spec) => spec.slug === args.case)
+  for (const [index, spec] of specs.entries()) {
     console.error(`[ecc-qa] case ${spec.slug}`)
     const result = await runCase(spec, index, pluginPath, sandboxRoot)
     results.push(result)
