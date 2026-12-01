@@ -61,8 +61,8 @@ describe("ecc-skill-catalog", () => {
       ecc: true,
     }))
 
-    // when the usage guide is built
-    const guide = buildEccSkillUsageGuide(skills)
+    // when the usage guide is built with the whole core list allowed
+    const guide = buildEccSkillUsageGuide(skills, core)
 
     // then each skill renders with its trigger text, proving no key fell through to the fallback
     for (const name of core) {
