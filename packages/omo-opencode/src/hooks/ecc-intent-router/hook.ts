@@ -14,6 +14,20 @@ import { routeEccIntent } from "./router"
 
 type MessageWithParts = { info: Message; parts: Part[] }
 
+const ECC_ROUTE_PART_ID_PREFIX = "prt_ecc_route_"
+
+function isEccRoutePart(part: Part): boolean {
+  return typeof part.id === "string" && part.id.startsWith(ECC_ROUTE_PART_ID_PREFIX)
+}
+
+function stripStaleRouteParts(messages: MessageWithParts[]): void {
+  for (const message of messages) {
+    const kept = message.parts.filter((part) => !isEccRoutePart(part))
+    if (kept.length === message.parts.length) continue
+    message.parts.splice(0, message.parts.length, ...kept)
+  }
+}
+
 function findLastUserMessage(messages: MessageWithParts[]): MessageWithParts | undefined {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]
@@ -40,6 +54,10 @@ export function createEccIntentRouterHook(args: { allowedSkills: ReadonlySet<str
 
   return {
     "experimental.chat.messages.transform": async (_input, output): Promise<void> => {
+      // The directive is a per-turn mandate, so a marker left on an earlier turn by a
+      // previous pass must not survive into this request.
+      stripStaleRouteParts(output.messages)
+
       const lastUserMessage = findLastUserMessage(output.messages)
       if (!lastUserMessage) return
       if (!isRealUserMessage(lastUserMessage)) return
@@ -63,7 +81,7 @@ export function createEccIntentRouterHook(args: { allowedSkills: ReadonlySet<str
       const messageID = lastUserMessage.info.id
       if (typeof messageID !== "string" || messageID.length === 0) return
 
-      const partID = `prt_ecc_route_${messageID}`
+      const partID = `${ECC_ROUTE_PART_ID_PREFIX}${messageID}`
       const directiveText = formatEccRouteDirective(route)
       const existing = lastUserMessage.parts.find((part) => part.id === partID)
       if (existing && existing.type === "text") {

@@ -43,6 +43,12 @@ function routeParts(messages: MessageWithParts[]): Part[] {
   )
 }
 
+function routePartsIn(message: MessageWithParts): Part[] {
+  return message.parts.filter(
+    (part) => part.type === "text" && part.id.startsWith("prt_ecc_route_"),
+  )
+}
+
 async function transformMessages(
   hook: ReturnType<typeof createEccIntentRouterHook>,
   messages: MessageWithParts[],
@@ -147,5 +153,38 @@ describe("ecc-intent-router hook", () => {
     const routed = routeParts(messages)
     expect(routed).toHaveLength(1)
     expect(routed[0]?.id).toBe("prt_ecc_route_msg_idem")
+  })
+
+  test("#given three routed turns in one transcript #when each pass runs #then the marker lives only in the newest message", async () => {
+    // given
+    const hook = createEccIntentRouterHook({ allowedSkills: new Set(["tdd-workflow"]) })
+    const messages: MessageWithParts[] = [
+      createUserTurn("lifecycle-session", "implement a rate limiter for the API", { id: "msg_turn_1" }),
+    ]
+
+    // when the first turn is transformed and a second user turn arrives
+    await transformMessages(hook, messages)
+    messages.push(
+      createUserTurn("lifecycle-session", "implement a retry helper for the queue", { id: "msg_turn_2" }),
+    )
+    await transformMessages(hook, messages)
+
+    // then the stale marker was stripped from turn 1 and only turn 2 carries one
+    expect(routePartsIn(messages[0]!)).toHaveLength(0)
+    expect(routePartsIn(messages[1]!)).toHaveLength(1)
+    expect(routeParts(messages)).toHaveLength(1)
+
+    // when a third turn arrives and the transcript is transformed again
+    messages.push(
+      createUserTurn("lifecycle-session", "implement a caching layer for the API", { id: "msg_turn_3" }),
+    )
+    await transformMessages(hook, messages)
+
+    // then AC8 holds for the whole transcript: marker in the last message only
+    expect(routePartsIn(messages[0]!)).toHaveLength(0)
+    expect(routePartsIn(messages[1]!)).toHaveLength(0)
+    expect(routePartsIn(messages[2]!)).toHaveLength(1)
+    expect(routeParts(messages)).toHaveLength(1)
+    expect(routeParts(messages)[0]?.messageID).toBe("msg_turn_3")
   })
 })

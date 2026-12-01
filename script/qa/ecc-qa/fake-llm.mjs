@@ -65,8 +65,11 @@ function bashToolDelta() {
 
 // Routed mode follows the plugin's own routing directive instead of a hardcoded
 // skill name. The marker format is owned by the plugin.
-function readRoute(messages, raw) {
-  const serialized = messages.length > 0 ? JSON.stringify(messages) : raw
+export function readRoute(messages, raw) {
+  // Only the newest message may satisfy the route: a directive left on an earlier
+  // turn is stale and must not drive this request.
+  const lastMessage = messages.length > 0 ? messages[messages.length - 1] : undefined
+  const serialized = lastMessage === undefined ? raw : JSON.stringify(lastMessage)
   const match = ROUTE_MARKER.exec(serialized)
   if (!match) return { found: false, intent: null, skill: null }
   return { found: true, intent: match[1], skill: match[2] }
@@ -139,4 +142,6 @@ const server = http.createServer(async (req, res) => {
   send(res, [textDelta("QA_TURN_COMPLETE"), stop("stop")])
 })
 
-server.listen(PORT, "127.0.0.1", () => console.log(`fake-llm listening on ${PORT}`))
+if (process.env.FAKE_NO_LISTEN !== "1") {
+  server.listen(PORT, "127.0.0.1", () => console.log(`fake-llm listening on ${PORT}`))
+}
