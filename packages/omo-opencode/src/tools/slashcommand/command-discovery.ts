@@ -12,7 +12,7 @@ import type { CommandFrontmatter } from "../../features/claude-code-command-load
 import { isMarkdownFile } from "../../shared/file-utils"
 import { getClaudeConfigDir } from "../../shared/claude-config-dir"
 import { log } from "../../shared/logger"
-import { eccCommandsRootPath, isEccEnabled } from "@oh-my-opencode/skills-loader-core"
+import { eccCommandsRootPath, isEccEnabled } from "@oh-my-opencode/skills-loader-core/opencode-skill-loader/loader"
 import { loadBuiltinCommands } from "../../features/builtin-commands/commands"
 import type { CommandInfo, CommandMetadata, CommandScope } from "./types"
 

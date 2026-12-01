@@ -43,6 +43,7 @@ const workflowExpectations = [
   },
   { path: ".github/workflows/cla.yml", jobs: ["cla"] },
   { path: ".github/workflows/compiled-worker.yml", jobs: ["relocated-worker"] },
+  { path: ".github/workflows/ecc-qa.yml", jobs: ["ecc-qa"] },
   { path: ".github/workflows/bot-merge.yml", jobs: ["merge"] },
   { path: ".github/workflows/lint-workflows.yml", jobs: ["actionlint"] },
   { path: ".github/workflows/npm-dist-tag-rollback.yml", jobs: ["retag"] },

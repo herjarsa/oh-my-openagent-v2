@@ -1,4 +1,4 @@
-import { ECC_PROFILES, resolveEccProfiles } from "@oh-my-opencode/skills-loader-core"
+import { ECC_PROFILES, resolveEccProfiles } from "@oh-my-opencode/skills-loader-core/opencode-skill-loader/loader"
 import type { AvailableSkill } from "./dynamic-agent-prompt-types"
 
 /**

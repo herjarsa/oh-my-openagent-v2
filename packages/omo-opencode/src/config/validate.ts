@@ -1,7 +1,7 @@
 import { relative } from "node:path"
 
 import type { OmoConfigEnv } from "@oh-my-opencode/omo-config-core"
-import { ECC_PROFILES } from "@oh-my-opencode/skills-loader-core"
+import { ECC_PROFILES } from "@oh-my-opencode/skills-loader-core/opencode-skill-loader/loader"
 
 import { applyDisabledProviders } from "../shared/disabled-providers"
 import { log } from "../shared/logger"

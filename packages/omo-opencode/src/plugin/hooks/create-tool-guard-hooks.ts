@@ -26,7 +26,7 @@ import {
   createDocFileWarningHook,
   createDestructiveBashGuardHook,
 } from "../../hooks"
-import { eccRulesRootPath, resolveEccProfiles } from "@oh-my-opencode/skills-loader-core"
+import { eccRulesRootPath, resolveEccProfiles } from "@oh-my-opencode/skills-loader-core/opencode-skill-loader/loader"
 import {
   getOpenCodeVersion,
   isOpenCodeVersionAtLeast,
