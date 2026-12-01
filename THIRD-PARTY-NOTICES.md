@@ -132,4 +132,4 @@ Generator/checker note: update this file with the audited component list, then r
 - License: MIT.
 - Copyright: affaan-m and contributors.
 - Upstream URL: https://github.com/affaan-m/ECC
-- Where-bundled: vendored build-time content under `packages/shared-skills/ecc-skills` (311 skills), `packages/shared-skills/ecc-agents` (71 agents), `packages/shared-skills/ecc-commands` (35 commands), and `packages/shared-skills/ecc-rules` (standards); behavior ports (commit-quality, config-protection, doc-warning, destructive-bash) reimplement the upstream hook specs natively.
+- Where-bundled: vendored build-time content under `packages/shared-skills/ecc-skills` (311 skills, 613 files), `packages/shared-skills/ecc-agents` (70 agents), `packages/shared-skills/ecc-commands` (35 commands), and `packages/shared-skills/ecc-rules` (15 rule files); behavior ports (commit-quality, config-protection, doc-warning, destructive-bash) reimplement the upstream hook specs natively.
