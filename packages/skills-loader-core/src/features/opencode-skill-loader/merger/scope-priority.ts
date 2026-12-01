@@ -1,4 +1,4 @@
-import type { SkillScope } from "../types"
+import type { LoadedSkill, SkillScope } from "../types"
 
 export const SCOPE_PRIORITY: Record<SkillScope, number> = {
   builtin: 1,
@@ -8,4 +8,21 @@ export const SCOPE_PRIORITY: Record<SkillScope, number> = {
   opencode: 4,
   project: 5,
   "opencode-project": 6,
+}
+
+/**
+ * Vendored ECC skills keep the `shared` scope label (they ship next to the
+ * shared skill tree) but must outrank builtin/shared on a name tie: otherwise
+ * the builtin body shadows the vendored one and neither the guide, the router
+ * nor the skill tool ever serve the ECC content.
+ *
+ * The rank is expressed as an explicit origin rather than by relabeling the
+ * scope, because `scope` also steers template extraction (skill-body.ts) where
+ * `config` means "inline template from config", not "higher precedence".
+ */
+export const ECC_ORIGIN_PRIORITY: number = SCOPE_PRIORITY.config
+
+export function skillPriority(skill: Pick<LoadedSkill, "scope" | "eccOrigin">): number {
+  const scopePriority = SCOPE_PRIORITY[skill.scope]
+  return skill.eccOrigin ? Math.max(scopePriority, ECC_ORIGIN_PRIORITY) : scopePriority
 }

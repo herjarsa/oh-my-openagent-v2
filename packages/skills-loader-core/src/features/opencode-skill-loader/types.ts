@@ -29,6 +29,8 @@ export interface LoadedSkill {
   resolvedPath?: string
   definition: CommandDefinition
   scope: SkillScope
+  /** Set for skills that come from the vendored ECC tree (see discoverEccSkills). */
+  eccOrigin?: true
   license?: string
   compatibility?: string
   metadata?: Record<string, string>

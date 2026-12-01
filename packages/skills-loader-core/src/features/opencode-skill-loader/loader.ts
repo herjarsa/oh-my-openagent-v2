@@ -161,6 +161,26 @@ export const ECC_PROFILES: Record<string, string[] | null> = {
     "production-audit",
     "delivery-gate",
     "agent-self-evaluation",
+    "blueprint",
+    "change-impact",
+    "contract-first",
+    "database-migrations",
+    "api-design",
+    "backend-patterns",
+    "frontend-patterns",
+    "react-performance",
+    "accessibility",
+    "coding-standards",
+    "agent-introspection-debugging",
+    "benchmark-optimization-loop",
+    "documentation-lookup",
+    "docker-patterns",
+    "kubernetes-patterns",
+    "deployment-patterns",
+    "github-ops",
+    "postgres-patterns",
+    "agent-security-hardening",
+    "agentic-engineering",
   ],
   all: null,
 }
@@ -170,11 +190,22 @@ export const DEFAULT_ECC_PROFILES: readonly string[] = ["core"]
 /**
  * Resolve the effective ECC profiles. undefined means "not configured" and
  * falls back to the core profile so the agent sees the curated set without
- * any config. An explicit empty array disables ECC skills entirely.
+ * any config. An explicit empty array disables ECC entirely, and unknown
+ * profile names are dropped: a typo must behave like `[]` instead of silently
+ * turning on agents, commands, rules and guards no profile asked for.
  */
 export function resolveEccProfiles(profiles?: readonly string[]): string[] {
   if (profiles === undefined) return [...DEFAULT_ECC_PROFILES]
-  return [...profiles]
+  return profiles.filter((profile) => Object.hasOwn(ECC_PROFILES, profile))
+}
+
+/**
+ * Whether the vendored ECC surface is active at all. Skills, rules, guards,
+ * commands and agents all hang off this one switch, so an explicit empty
+ * profile list turns ECC off completely instead of only muting skills.
+ */
+export function isEccEnabled(profiles?: readonly string[]): boolean {
+  return resolveEccProfiles(profiles).length > 0
 }
 
 export async function discoverEccSkills(
@@ -186,7 +217,14 @@ export async function discoverEccSkills(
   const effective = resolveEccProfiles(profiles)
   if (effective.length === 0) return []
 
-  const allSkills = await loadSkillsFromDir({ skillsDir: root, scope: "shared" })
+  // The scope label stays `shared` (the tree is vendored next to the shared
+  // skills, and `config` would reroute template extraction in skill-body.ts).
+  // Precedence comes from the explicit origin flag instead: on a name tie the
+  // vendored skill must win the merge, or the builtin shadows it and the
+  // winner never reaches the guide, the router or the skill tool.
+  const allSkills = (await loadSkillsFromDir({ skillsDir: root, scope: "shared" })).map(
+    (skill) => ({ ...skill, eccOrigin: true as const }),
+  )
   const allowed = new Set<string>()
   let includeAll = false
   for (const profile of effective) {
