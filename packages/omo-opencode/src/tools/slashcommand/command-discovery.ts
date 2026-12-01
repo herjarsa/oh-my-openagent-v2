@@ -1,4 +1,4 @@
-﻿import { existsSync, readdirSync, readFileSync, statSync } from "fs"
+import { existsSync, readdirSync, readFileSync, statSync } from "fs"
 import { basename, join } from "path"
 import {
   parseFrontmatter,

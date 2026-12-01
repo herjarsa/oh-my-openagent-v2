@@ -814,6 +814,10 @@ describe("createMessagesTransformHandler", () => {
 
 describe("ecc single-mandate arbitration", () => {
   const ROUTE_PART_PREFIX = "prt_ecc_route_"
+  // The router no longer encodes the message id in the part id, so the marker is
+  // what identifies a route part; the legacy prefix stays recognised for parts
+  // injected by an older build.
+  const ROUTE_MARKER = "ECC_ROUTE"
 
   function createRoutableTurn(sessionID = "ses_arbitration"): TestMessage {
     return {
@@ -825,7 +829,11 @@ describe("ecc single-mandate arbitration", () => {
   function routeParts(messages: TestMessage[]): TestPart[] {
     return messages
       .flatMap((message) => message.parts)
-      .filter((part) => typeof part.id === "string" && part.id.startsWith(ROUTE_PART_PREFIX))
+      .filter(
+        (part) =>
+          (typeof part.id === "string" && part.id.startsWith(ROUTE_PART_PREFIX)) ||
+          (typeof part.text === "string" && part.text.includes(ROUTE_MARKER)),
+      )
   }
 
   function createArbitrationHooks(overrides: Parameters<typeof makeHooks>[0] = {}): CreatedHooks {
