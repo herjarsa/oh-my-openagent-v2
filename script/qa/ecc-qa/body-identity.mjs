@@ -8,6 +8,7 @@
 const CR = String.fromCharCode(13)
 const LF = String.fromCharCode(10)
 const CRLF = CR + LF
+const BOM_PREFIX = String.fromCharCode(0xfeff)
 
 function normalizeLineEndings(text) {
   return text.split(CRLF).join(LF)
@@ -16,7 +17,10 @@ function normalizeLineEndings(text) {
 // Mirrors the served body: frontmatter stripped, then trimmed
 // (skills-loader-core loaded-skill-template-extractor.ts).
 export function expectedServedBody(markdown) {
-  const normalized = normalizeLineEndings(markdown)
+  // The vendored ECC SKILL.md files start with a UTF-8 BOM, so the frontmatter
+  // fence only matches after it is removed. Missing this made the "expected"
+  // body include the frontmatter, which no served body ever contains.
+  const normalized = normalizeLineEndings(markdown).replace(BOM_PREFIX, "")
   const lines = normalized.split(LF)
   if (lines[0] === "---") {
     const end = lines.indexOf("---", 1)

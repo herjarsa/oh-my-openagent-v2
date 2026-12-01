@@ -65,6 +65,18 @@ describe("ecc qa body identity", () => {
     expect(result.ok).toBe(true)
   })
 
+  test("#given the vendored SKILL.md that starts with a BOM #when the expected body is computed #then the frontmatter is not part of it", () => {
+    // given the real ECC source file, which begins with a UTF-8 BOM
+    const source = readFileSync(ECC_SKILL, "utf8")
+
+    // when
+    const body = expectedServedBody(source)
+
+    // then
+    expect(body.startsWith("# Verification Loop Skill")).toBe(true)
+    expect(body.includes("name: verification-loop")).toBe(false)
+  })
+
   test("#given a source without frontmatter #when the expected body is computed #then the whole document is the body", () => {
     // given
     const markdown = `# Heading${LF}${LF}body line`
