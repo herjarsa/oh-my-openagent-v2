@@ -236,8 +236,9 @@ jobs:
           trap "rm -f $userconfig" EXIT
           printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$userconfig"
           npm --userconfig "$userconfig" dist-tag rm @herjarsa/oh-my-openagent-v2 "$DIST_TAG"
-          # Same lag in reverse: poll until the removal is visible.
-          for i in $(seq 1 8); do
+          # Same lag in reverse: poll until the removal is visible
+          # (probe 11 needed more than 2 min for oidc-probe to disappear).
+          for i in $(seq 1 20); do
             if ! npm view @herjarsa/oh-my-openagent-v2 "dist-tags.$DIST_TAG" >/dev/null 2>&1; then
               echo "$DIST_TAG removed, no trace left"
               exit 0
