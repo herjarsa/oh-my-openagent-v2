@@ -53,6 +53,7 @@ jobs:
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid version: $VERSION (expected X.Y.Z)"; exit 1; }
           [[ "$DIST_TAG" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "::error::Invalid dist_tag: $DIST_TAG"; exit 1; }
+          npm --version
 
       - name: Assert version is already published
         env:
@@ -75,6 +76,10 @@ jobs:
           DIST_TAG: ${{ inputs.dist_tag }}
         run: |
           set -euo pipefail
+          # setup-node exports a placeholder NODE_AUTH_TOKEN that shadows OIDC
+          # minting for non-publish commands; drop it so npm mints short-lived
+          # OIDC credentials for the dist-tag call instead.
+          unset NODE_AUTH_TOKEN
           npm dist-tag add "@herjarsa/oh-my-openagent-v2@$VERSION" "$DIST_TAG"
 
       - name: Assert dist-tag after
@@ -93,6 +98,7 @@ jobs:
           DIST_TAG: ${{ inputs.dist_tag }}
         run: |
           set -euo pipefail
+          unset NODE_AUTH_TOKEN
           npm dist-tag rm @herjarsa/oh-my-openagent-v2 "$DIST_TAG"
           if npm view @herjarsa/oh-my-openagent-v2 "dist-tags.$DIST_TAG" >/dev/null 2>&1; then
             echo "::error::cleanup failed: $DIST_TAG still present"
