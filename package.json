@@ -1,6 +1,6 @@
 {
   "name": "@herjarsa/oh-my-openagent-v2",
-  "version": "0.5.7",
+  "version": "0.5.8",
   "description": "The Best AI Agent Harness - Batteries-Included OpenCode Plugin with Multi-Model Orchestration, Parallel Background Agents, and Crafted LSP/AST Tools (herjarsa fork for OpenCode 2 (oh-my-openagent-v2))",
   "main": "./dist/index.js",
   "types": "dist/index.d.ts",
@@ -88,7 +88,7 @@
     "build:omo-schema": "bun run script/build-omo-schema.ts",
     "build:model-capabilities": "bun run script/build-model-capabilities.ts",
     "clean": "rm -rf dist",
-    "prepack": "bun run build:materialize-frontend",
+    "prepack": "bun run build:shared-skills-assets",
     "prepare": "bun run build",
     "postinstall": "node postinstall.mjs",
     "prepublishOnly": "bun run clean && bun run build:lsp-tools-mcp && bun run build:lsp-daemon && bun run build",
@@ -103,7 +103,7 @@
     "build:git-bash-mcp": "bun run --cwd packages/git-bash-mcp build",
     "build:ast-grep-mcp": "bun run --cwd packages/ast-grep-mcp build",
     "build:materialize-frontend": "node script/materialize-shared-upstreams.mjs --strict",
-    "build:shared-skills-assets": "bun run build:materialize-frontend && rm -rf dist/skills && cp -R packages/shared-skills/skills dist/skills"
+    "build:shared-skills-assets": "bun run build:materialize-frontend && bun run script/build-shared-skills-assets.ts"
   },
   "keywords": [
     "opencode",

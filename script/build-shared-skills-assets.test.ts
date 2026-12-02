@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import {
   copySkillContentRoots,
   discoverSkillContentRoots,
@@ -44,5 +45,26 @@ describe("skill content assets", () => {
     } finally {
       rmSync(workspace, { recursive: true, force: true })
     }
+  })
+})
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..")
+
+describe("published package wiring", () => {
+  test("#given the publish hooks #when package.json is read #then prepack rebuilds every content root and dist travels", () => {
+    // given
+    const packageJsonPath = join(repoRoot, "package.json")
+
+    // when
+    const pkg = JSON.parse(readFileSync(packageJsonPath, "utf8")) as {
+      files: string[]
+      scripts: Record<string, string>
+    }
+
+    // then
+    expect(pkg.scripts.prepack).toBe("bun run build:shared-skills-assets")
+    expect(pkg.scripts["build:shared-skills-assets"]).toContain("script/build-shared-skills-assets.ts")
+    expect(pkg.scripts["build:shared-skills-assets"]).not.toContain("cp -R packages/shared-skills/skills dist/skills")
+    expect(pkg.files).toContain("dist")
   })
 })
