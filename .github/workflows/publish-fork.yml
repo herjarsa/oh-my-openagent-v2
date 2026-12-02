@@ -211,7 +211,16 @@ jobs:
           DIST_TAG: ${{ inputs.promote_tag }}
         run: |
           set -euo pipefail
-          GOT=$(npm view @herjarsa/oh-my-openagent-v2 "dist-tags.$DIST_TAG")
+          # The registry serves dist-tag reads from a lagging cache: poll until
+          # the move is visible (probe 10 wrote oidc-probe but the immediate
+          # read came back empty while the write had succeeded).
+          GOT=""
+          for i in $(seq 1 20); do
+            GOT=$(npm view @herjarsa/oh-my-openagent-v2 "dist-tags.$DIST_TAG" 2>/dev/null || true)
+            if [ "$GOT" = "$VERSION" ]; then break; fi
+            echo "attempt $i: got '${GOT:-<empty>}', waiting 15s..."
+            sleep 15
+          done
           echo "$DIST_TAG -> $GOT"
           [ "$GOT" = "$VERSION" ] || { echo "::error::move failed: $DIST_TAG=$GOT, want $VERSION"; exit 1; }
       - name: Cleanup probe tag
@@ -227,11 +236,17 @@ jobs:
           trap "rm -f $userconfig" EXIT
           printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$userconfig"
           npm --userconfig "$userconfig" dist-tag rm @herjarsa/oh-my-openagent-v2 "$DIST_TAG"
-          if npm view @herjarsa/oh-my-openagent-v2 "dist-tags.$DIST_TAG" >/dev/null 2>&1; then
-            echo "::error::cleanup failed: $DIST_TAG still present"
-            exit 1
-          fi
-          echo "$DIST_TAG removed, no trace left"
+          # Same lag in reverse: poll until the removal is visible.
+          for i in $(seq 1 8); do
+            if ! npm view @herjarsa/oh-my-openagent-v2 "dist-tags.$DIST_TAG" >/dev/null 2>&1; then
+              echo "$DIST_TAG removed, no trace left"
+              exit 0
+            fi
+            echo "attempt $i: still present, waiting 15s..."
+            sleep 15
+          done
+          echo "::error::cleanup failed: $DIST_TAG still present"
+          exit 1
       - name: Write job summary
         if: always()
         run: |
