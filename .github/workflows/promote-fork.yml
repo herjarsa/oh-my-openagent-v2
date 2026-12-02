@@ -4,11 +4,12 @@ name: promote-fork
 # Moves an npm dist-tag (typically `latest`) between ALREADY-PUBLISHED versions.
 # Auth: pure OIDC trusted publishing (id-token: write, no long-lived token).
 # Since 2026-09-30 npm supports opt-in "Allow npm dist-tag" on each trusted
-# publishing configuration (defaults OFF, including existing ones): the switch
-# must be enabled on the package''s trusted-publisher settings or `dist-tag`
-# calls fail E401 (probe run 46921727946). The two token probes (E401 dead
-# secret, EOTP without bypass, E403 out-of-scope granular token) are recorded
-# in evidence; no token is used by this workflow.
+# publishing configuration (defaults OFF): the switch must be enabled on the
+# package's trusted-publisher settings. The npm CLI only mints the short-lived
+# OIDC token inside the publish flow (dist-tag has no minting path), so this
+# workflow mints by hand against the same registry endpoint the CLI uses, then
+# feeds the token to dist-tag through a throwaway userconfig. The minted token
+# lives minutes, is masked in logs, and never persists outside the step.
 # Publishing new versions stays in publish-fork.yml; this workflow never
 # publishes, it only moves pointers. A `cleanup` flag supports no-trace
 # probes: add the tag, assert it, remove it again in the same job.
@@ -76,11 +77,31 @@ jobs:
           DIST_TAG: ${{ inputs.dist_tag }}
         run: |
           set -euo pipefail
-          # setup-node exports a placeholder NODE_AUTH_TOKEN that shadows OIDC
-          # minting for non-publish commands; drop it so npm mints short-lived
-          # OIDC credentials for the dist-tag call instead.
           unset NODE_AUTH_TOKEN
-          npm dist-tag add "@herjarsa/oh-my-openagent-v2@$VERSION" "$DIST_TAG"
+          # Mint a short-lived npm token from the GitHub OIDC JWT, exactly as
+          # `npm publish` does internally: fetch the ID token for audience
+          # npm:registry.npmjs.org, then exchange it at the registry's OIDC
+          # endpoint for this package.
+          mint_oidc_npm_token() {
+            local id_token
+            id_token="$(curl -fsS -H "Accept: application/json" \
+              -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=npm:registry.npmjs.org" \
+              | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).value))")"
+            curl -fsS -X POST -H "Authorization: Bearer $id_token" \
+              "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/@herjarsa%2foh-my-openagent-v2" \
+              | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).token)"
+          }
+          use_minted_token() {
+            local token="$1"
+            echo "::add-mask::$token"
+            local userconfig
+            userconfig="$(mktemp)"
+            trap "rm -f $userconfig" EXIT
+            printf '//registry.npmjs.org/:_authToken=%s\n' "$token" > "$userconfig"
+            npm --userconfig "$userconfig" dist-tag "$2" "$3" ${4:+"$4"}
+          }
+          use_minted_token "$(mint_oidc_npm_token)" add "@herjarsa/oh-my-openagent-v2@$VERSION" "$DIST_TAG"
 
       - name: Assert dist-tag after
         env:
@@ -99,7 +120,26 @@ jobs:
         run: |
           set -euo pipefail
           unset NODE_AUTH_TOKEN
-          npm dist-tag rm @herjarsa/oh-my-openagent-v2 "$DIST_TAG"
+          mint_oidc_npm_token() {
+            local id_token
+            id_token="$(curl -fsS -H "Accept: application/json" \
+              -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=npm:registry.npmjs.org" \
+              | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).value))")"
+            curl -fsS -X POST -H "Authorization: Bearer $id_token" \
+              "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/@herjarsa%2foh-my-openagent-v2" \
+              | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).token)"
+          }
+          use_minted_token() {
+            local token="$1"
+            echo "::add-mask::$token"
+            local userconfig
+            userconfig="$(mktemp)"
+            trap "rm -f $userconfig" EXIT
+            printf '//registry.npmjs.org/:_authToken=%s\n' "$token" > "$userconfig"
+            npm --userconfig "$userconfig" dist-tag "$2" "$3" ${4:+"$4"}
+          }
+          use_minted_token "$(mint_oidc_npm_token)" rm @herjarsa/oh-my-openagent-v2 "$DIST_TAG"
           if npm view @herjarsa/oh-my-openagent-v2 "dist-tags.$DIST_TAG" >/dev/null 2>&1; then
             echo "::error::cleanup failed: $DIST_TAG still present"
             exit 1
