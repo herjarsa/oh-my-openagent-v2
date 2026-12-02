@@ -3,7 +3,17 @@ name: publish-fork
 # Lean npm publish for the herjarsa fork (@herjarsa/oh-my-openagent-v2).
 # Release flow: push a tag like v2-0.1.0 (no merge to dev needed).
 # Manual dispatch also supported once this file exists on the default branch.
-# Requires repo secret NPM_TOKEN (classic token with publish rights).
+# Publishes with OIDC trusted publishing (no NPM_TOKEN needed).
+#
+# Every publish names its dist-tag explicitly: this workflow never resolves the
+# implicit "latest". A tag push publishes under "ecc-next" (the ECC release line
+# default, which supersedes the old backport conditional), and a dispatch can
+# override it through the dist_tag input. Moving "latest" is an owner-approved
+# promote step that lives in THIS workflow (the `promote` job): the registry
+# only honors the OIDC exchange for subjects matching the trusted-publisher
+# configuration, and that configuration matches this workflow file, so a
+# separate workflow file cannot mint (see evidence: probe run 46934962871,
+# "OIDC token exchange error - package not found" from promote-fork.yml).
 
 on:
   push:
@@ -20,6 +30,21 @@ on:
         description: Explicit version (takes precedence over bump)
         required: false
         type: string
+      dist_tag:
+        description: npm dist-tag to publish under (never implicit latest)
+        required: false
+        type: string
+        default: ecc-next
+      promote_tag:
+        description: Move this dist-tag to `version` instead of publishing (promote mode; needs Allow npm dist-tag on the trusted publisher)
+        required: false
+        type: string
+        default: ""
+      promote_cleanup:
+        description: Remove the tag again after asserting (promote-mode probe, no trace left)
+        required: false
+        type: boolean
+        default: false
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
@@ -29,6 +54,7 @@ permissions:
 
 jobs:
   publish:
+    if: github.event_name == 'push' || inputs.promote_tag == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -36,7 +62,22 @@ jobs:
         with:
           bun-version: "1.4.2"
       - name: Install
-        run: bun install --ignore-scripts
+        run: bun install
+      - name: Resolve dist-tag
+        # Runs before anything can publish. A tag push carries no input, so it
+        # falls back to ecc-next; an invalid tag fails here, not at publish time.
+        run: |
+          set -euo pipefail
+          DIST_TAG="${{ inputs.dist_tag }}"
+          if [ -z "$DIST_TAG" ]; then
+            DIST_TAG="ecc-next"
+          fi
+          if ! printf '%s' "$DIST_TAG" | grep -Eq '^[a-z][a-z0-9-]*$'; then
+            echo "invalid dist-tag '$DIST_TAG': expected ^[a-z][a-z0-9-]*$" >&2
+            exit 1
+          fi
+          echo "DIST_TAG=$DIST_TAG" >> "$GITHUB_ENV"
+          echo "publishing under dist-tag: $DIST_TAG"
       - name: Resolve version
         run: |
           if [ "${{ github.ref_type }}" = "tag" ]; then
@@ -79,9 +120,7 @@ jobs:
           --path-ignore-patterns 'packages/omo-config-core/**'
           .
       - name: Build
-        run: |
-          bun run build:lsp-tools-mcp
-          bun build src/index.ts --outdir dist --target bun --format esm --external zod
+        run: bun run build
       - name: Setup Node for npm publish
         uses: actions/setup-node@v4
         with:
@@ -92,7 +131,27 @@ jobs:
         # .npmrc pointing at the registry; npm exchanges the GitHub OIDC
         # token automatically. --provenance is required for trusted publishers
         # and adds Sigstore attestation gratis.
-        run: npm publish --access public --provenance
+        #
+        # Three version states, none of them an implicit "latest":
+        #   absent              -> publish under $DIST_TAG
+        #   present, same tag   -> nothing to do, exit 0 (a re-run is not an error)
+        #   present, other tag  -> skip, print the dist-tag remediation command and
+        #                          exit 0 so a promote step is never blocked by it
+        run: |
+          set -euo pipefail
+          PKG=@herjarsa/oh-my-openagent-v2
+          PUBLISHED_UNDER_TAG=$(npm view "$PKG@$DIST_TAG" version 2>/dev/null || echo "")
+          if [ "$PUBLISHED_UNDER_TAG" = "$PKG_VERSION" ]; then
+            echo "::notice::$PKG_VERSION is already published under dist-tag '$DIST_TAG'; nothing to do."
+            exit 0
+          fi
+          if npm view "$PKG@$PKG_VERSION" version >/dev/null 2>&1; then
+            echo "::notice::$PKG_VERSION exists on npm but not under dist-tag '$DIST_TAG'; not republishing."
+            echo "::notice::Remediate with: npm dist-tag add $PKG@$PKG_VERSION $DIST_TAG"
+            exit 0
+          fi
+          echo "Publishing $PKG_VERSION under dist-tag '$DIST_TAG'"
+          npm publish --access public --provenance --tag "$DIST_TAG"
 
       - name: Write job summary
         if: always()
@@ -100,6 +159,84 @@ jobs:
           {
             echo '## Fork publish'
             echo ''
-            echo "Published \`@herjarsa/oh-my-openagent-v2\` from tag \`${GITHUB_REF_NAME}\`."
+            echo "Published \`@herjarsa/oh-my-openagent-v2\` from \`${GITHUB_REF_NAME}\` under dist-tag \`${DIST_TAG}\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
+  promote:
+    if: github.event_name == 'workflow_dispatch' && inputs.promote_tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: "https://registry.npmjs.org"
+      - name: Validate promote inputs
+        env:
+          VERSION: ${{ inputs.version }}
+          DIST_TAG: ${{ inputs.promote_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid version: $VERSION (expected X.Y.Z)"; exit 1; }
+          [[ "$DIST_TAG" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "::error::Invalid dist_tag: $DIST_TAG"; exit 1; }
+      - name: Assert version is already published
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          PKG=@herjarsa/oh-my-openagent-v2
+          if ! npm view "$PKG@$VERSION" version >/dev/null 2>&1; then
+            echo "::error::$PKG@$VERSION is not published; promote only moves tags between published versions"
+            exit 1
+          fi
+          echo "$PKG@$VERSION exists on the registry"
+      - name: Record dist-tags before
+        run: npm dist-tags ls @herjarsa/oh-my-openagent-v2
+      - name: Move dist-tag (OIDC, hand-minted)
+        env:
+          VERSION: ${{ inputs.version }}
+          DIST_TAG: ${{ inputs.promote_tag }}
+        run: |
+          set -euo pipefail
+          unset NODE_AUTH_TOKEN
+          NPM_TOKEN="$(node script/ci-mint-npm-oidc-token.mjs)"
+          echo "::add-mask::$NPM_TOKEN"
+          userconfig="$(mktemp)"
+          trap "rm -f $userconfig" EXIT
+          printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$userconfig"
+          npm --userconfig "$userconfig" dist-tag add "@herjarsa/oh-my-openagent-v2@$VERSION" "$DIST_TAG"
+      - name: Assert dist-tag after
+        env:
+          VERSION: ${{ inputs.version }}
+          DIST_TAG: ${{ inputs.promote_tag }}
+        run: |
+          set -euo pipefail
+          GOT=$(npm view @herjarsa/oh-my-openagent-v2 "dist-tags.$DIST_TAG")
+          echo "$DIST_TAG -> $GOT"
+          [ "$GOT" = "$VERSION" ] || { echo "::error::move failed: $DIST_TAG=$GOT, want $VERSION"; exit 1; }
+      - name: Cleanup probe tag
+        if: inputs.promote_cleanup
+        env:
+          DIST_TAG: ${{ inputs.promote_tag }}
+        run: |
+          set -euo pipefail
+          unset NODE_AUTH_TOKEN
+          NPM_TOKEN="$(node script/ci-mint-npm-oidc-token.mjs)"
+          echo "::add-mask::$NPM_TOKEN"
+          userconfig="$(mktemp)"
+          trap "rm -f $userconfig" EXIT
+          printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$userconfig"
+          npm --userconfig "$userconfig" dist-tag rm @herjarsa/oh-my-openagent-v2 "$DIST_TAG"
+          if npm view @herjarsa/oh-my-openagent-v2 "dist-tags.$DIST_TAG" >/dev/null 2>&1; then
+            echo "::error::cleanup failed: $DIST_TAG still present"
+            exit 1
+          fi
+          echo "$DIST_TAG removed, no trace left"
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo '## Fork promote'
+            echo ''
+            echo "Moved \`@herjarsa/oh-my-openagent-v2\` dist-tag \`${{ inputs.promote_tag }}\` to \`${{ inputs.version }}\` (cleanup: \`${{ inputs.promote_cleanup }}\`)."
+          } >> "$GITHUB_STEP_SUMMARY"
