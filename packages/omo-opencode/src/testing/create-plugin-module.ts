@@ -311,6 +311,10 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
       isHookEnabled,
       safeHookEnabled,
       mergedSkills: toolsResult.mergedSkills,
+      // n12: the ECC port extends the hooks-construction signature with
+      // availableSkills (createHooks forwards it into createCoreHooks for the
+      // intent router). It is threaded here at the single production
+      // construction site, so no other caller needs updating.
       availableSkills: toolsResult.availableSkills,
     })
 
