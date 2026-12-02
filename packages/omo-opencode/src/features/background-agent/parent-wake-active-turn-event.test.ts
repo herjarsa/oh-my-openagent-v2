@@ -1,4 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
 import type { PluginInput } from "@opencode-ai/plugin"
 import { createOpencodeClient } from "@opencode-ai/sdk"
@@ -24,11 +26,15 @@ type PendingParentWakeForTest = {
 }
 
 let managerUnderTest: BackgroundManager | undefined
+const createdProjectDirs: string[] = []
 
 afterEach(() => {
   managerUnderTest?.shutdown()
   releaseAllPromptAsyncReservationsForTesting()
   managerUnderTest = undefined
+  while (createdProjectDirs.length > 0) {
+    rmSync(createdProjectDirs.pop() as string, { recursive: true, force: true })
+  }
 })
 
 function createTask(overrides: Partial<BackgroundTask> & { id: string; parentSessionId: string }): BackgroundTask {
@@ -65,11 +71,18 @@ function createManager(sessionStatuses: Record<string, { type: string }>): {
     },
     abort: async () => ({}),
   })
+  // A fresh project directory per manager: the result persistence store is keyed by
+  // project directory and reconcilePersistedTasks() loads every record stored under it,
+  // so sharing tmpdir() with the other suites in this process makes their persisted tasks
+  // (e.g. a timed-out `task-stale`) count as siblings here, which flips the completion
+  // summary to a failure wake and suppresses the admit-only wake.
+  const projectDirectory = mkdtempSync(join(tmpdir(), "parent-wake-active-turn-"))
+  createdProjectDirs.push(projectDirectory)
   const ctx: PluginInput = {
     client,
     project: {} as PluginInput["project"],
-    directory: tmpdir(),
-    worktree: tmpdir(),
+    directory: projectDirectory,
+    worktree: projectDirectory,
     experimental_workspace: { register: () => {} },
     serverUrl: new URL("http://localhost"),
     $: {} as PluginInput["$"],
