@@ -5,11 +5,11 @@ function toDisplayPath(path: string): string {
 }
 
 function isPosixAbsolutePath(path: string): boolean {
-	return path.startsWith("/") && !/^[A-Za-z]:[\/]/.test(path)
+	return path.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(path)
 }
 
 function isWindowsAbsolutePath(path: string): boolean {
-	return /^[A-Za-z]:[\/]/.test(path)
+	return /^[A-Za-z]:[\\/]/.test(path)
 }
 
 function looksLikeFilePath(path: string): boolean {
@@ -71,7 +71,7 @@ function resolveSegmentReferences(segment: string, normalizedBase: string): stri
 }
 
 export function resolveSkillPathReferences(content: string, basePath: string): string {
-	const normalizedBase = basePath.replace(/[\/]$/, "")
+	const normalizedBase = basePath.replace(/[\\/]$/, "")
 	const segments = content.split(FENCED_CODE_BLOCK)
 	return segments
 		.map((segment) =>
