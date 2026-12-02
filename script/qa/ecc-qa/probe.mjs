@@ -110,18 +110,31 @@ function writeOpencodeConfig(pluginPath, fakePort) {
 
 // The fixed base ports this script used to hardcode (4600/4740 + case index) collide
 // with whatever else the host is running, and a stranger answering /agent looks
-// exactly like "the plugin never booted". Reserve an ephemeral port per case instead.
-async function reservePort() {
-  return await new Promise((resolvePort, rejectPort) => {
-    const server = net.createServer()
-    server.unref()
-    server.on("error", rejectPort)
-    server.listen(0, "127.0.0.1", () => {
+// exactly like "the plugin never booted". Reserve ephemeral ports per case instead.
+//
+// Every port for one case is reserved while all of the reservation sockets are still
+// listening, so the kernel cannot hand the same ephemeral port out twice. Asking for
+// one port, closing it and asking again could, and then the fake provider listened on
+// top of `opencode serve`.
+async function reservePorts(count) {
+  const sockets = []
+  try {
+    for (let index = 0; index < count; index += 1) {
+      const server = net.createServer()
+      server.unref()
+      await new Promise((resolvePort, rejectPort) => {
+        server.once("error", rejectPort)
+        server.listen(0, "127.0.0.1", resolvePort)
+      })
+      sockets.push(server)
+    }
+    return sockets.map((server) => {
       const address = server.address()
-      const port = address && typeof address === "object" ? address.port : 0
-      server.close(() => resolvePort(port))
+      return address && typeof address === "object" ? address.port : 0
     })
-  })
+  } finally {
+    await Promise.all(sockets.map((server) => new Promise((done) => server.close(() => done()))))
+  }
 }
 
 async function waitForHealth(port, timeoutMs = 10_000) {
@@ -164,12 +177,55 @@ async function postJson(url, body) {
   }
 }
 
-async function waitForServer(port, child, logPath, timeoutMs = 120_000) {
+// A cold `opencode serve` in a container can take longer than two minutes to load the
+// plugin and answer /agent, so the readiness window is generous. It is paired with the
+// early bind verdict below rather than a long blind wait.
+const READY_TIMEOUT_MS = 180_000
+// A port the child advertises as listening but still refuses connections this long
+// after the log says so is not "still booting": the child bound something the probe
+// cannot reach (a recycled port, or another address than the one it prints). Retry on
+// a fresh port instead of burning the readiness window on it.
+const BIND_GRACE_MS = 20_000
+const BIND_ATTEMPTS = 3
+const READY_POLL_MS = 750
+
+function readLog(logPath) {
+  return fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : ""
+}
+
+function logTail(logPath, lines = 25) {
+  const text = readLog(logPath)
+  if (text === "") return ""
+  return text.split(String.fromCharCode(10)).slice(-lines).join(String.fromCharCode(10))
+}
+
+// "TypeError: fetch failed" alone hides whether the port refused the connection, which
+// is the difference between a dead listener and a slow boot.
+function describeFetchError(error) {
+  const cause = error?.cause
+  const code = cause?.code ?? cause?.errno
+  const label = error?.name ?? "Error"
+  const message = error?.message ?? String(error)
+  return code === undefined ? label + ": " + message : label + ": " + message + " (" + code + ")"
+}
+
+// logOffset keeps a retry from reading the previous attempt's "listening" line as
+// this attempt's own progress.
+async function waitForServer(port, child, logPath, logOffset = 0, timeoutMs = READY_TIMEOUT_MS) {
   const deadline = Date.now() + timeoutMs
   let lastStatus = 0
   let lastBodyHead = "no response yet"
+  let lastError = "no response yet"
+  let listeningSeenAt = null
+  let bindFailure = false
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) break
+    if (child.exitCode !== null) {
+      lastError = "server exited with code " + child.exitCode
+      break
+    }
+    if (listeningSeenAt === null && readLog(logPath).slice(logOffset).includes("listening")) {
+      listeningSeenAt = Date.now()
+    }
     try {
       const response = await fetch("http://127.0.0.1:" + port + "/agent")
       lastStatus = response.status
@@ -179,12 +235,22 @@ async function waitForServer(port, child, logPath, timeoutMs = 120_000) {
       const list = Array.isArray(parsed) ? parsed : parsed?.data
       if (Array.isArray(list) && list.length > 0) return { ready: true, agents: list }
     } catch (error) {
-      lastBodyHead = "unreadable response: " + String(error)
+      lastError = describeFetchError(error)
+      lastBodyHead = "unreadable response: " + lastError
     }
-    await sleep(1_000)
+    if (listeningSeenAt !== null && Date.now() - listeningSeenAt > BIND_GRACE_MS) {
+      bindFailure = true
+      break
+    }
+    await sleep(READY_POLL_MS)
   }
-  const log = fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8").split(String.fromCharCode(10)).slice(-25).join(String.fromCharCode(10)) : ""
-  return { ready: false, agents: [], log, lastStatus, lastBodyHead }
+  return {
+    ready: false,
+    agents: [],
+    bindFailure,
+    log: logTail(logPath),
+    diagnostics: { status: lastStatus, bodyHead: lastBodyHead, lastError, listeningSeen: listeningSeenAt !== null },
+  }
 }
 
 function collectToolResults(value, collected = []) {
@@ -291,30 +357,66 @@ async function runCase(spec, index, pluginPath, root) {
     )
   }
 
-  const serverPort = await reservePort()
-  const fakePort = await reservePort()
   const logPath = join(OUT, `${spec.slug}.serve.log`)
-  writeOpencodeConfig(pluginPath, fakePort)
-  const server = spawn(
-    "opencode",
-    ["serve", "--hostname", "127.0.0.1", "--port", String(serverPort)],
-    { cwd: caseDirectory, env: process.env, stdio: ["ignore", "pipe", "pipe"] },
-  )
-  const logStream = fs.createWriteStream(logPath)
-  server.stdout.pipe(logStream)
-  server.stderr.pipe(logStream)
+  fs.writeFileSync(logPath, "")
+  // The whole case hangs off this child being reachable. A single unlucky bind used to
+  // abort the case before any messages.json was written, which reads exactly like a
+  // product failure while the log says "listening". Retry the bind on a fresh port and
+  // keep every attempt in the evidence.
+  const bindAttempts = []
+  let serverPort = 0
+  let fakePort = 0
+  let server = null
+  let started = null
+  for (let attempt = 1; attempt <= BIND_ATTEMPTS; attempt += 1) {
+    ;[serverPort, fakePort] = await reservePorts(2)
+    writeOpencodeConfig(pluginPath, fakePort)
+    fs.appendFileSync(
+      logPath,
+      `--- bind attempt ${attempt} port=${serverPort} ---` + String.fromCharCode(10),
+    )
+    const attemptLogOffset = fs.statSync(logPath).size
+    const child = spawn(
+      "opencode",
+      ["serve", "--hostname", "127.0.0.1", "--port", String(serverPort)],
+      { cwd: caseDirectory, env: process.env, stdio: ["ignore", "pipe", "pipe"] },
+    )
+    const logStream = fs.createWriteStream(logPath, { flags: "a" })
+    child.stdout.pipe(logStream)
+    child.stderr.pipe(logStream)
+    const attemptResult = await waitForServer(serverPort, child, logPath, attemptLogOffset)
+    logStream.end()
+    bindAttempts.push({
+      attempt,
+      port: serverPort,
+      ready: attemptResult.ready,
+      bindFailure: attemptResult.bindFailure ?? false,
+      diagnostics: attemptResult.diagnostics ?? {},
+    })
+    started = attemptResult
+    if (attemptResult.ready) {
+      server = child
+      break
+    }
+    child.kill("SIGKILL")
+    if (attempt < BIND_ATTEMPTS) {
+      console.error(
+        `[ecc-qa]   bind attempt ${attempt} on port ${serverPort} failed (` +
+          (attemptResult.diagnostics?.lastError ?? "no response") +
+          "); retrying on a fresh port",
+      )
+      await sleep(750)
+    }
+  }
 
   const baseUrl = `http://127.0.0.1:${serverPort}`
-  const started = await waitForServer(serverPort, server, logPath)
-  if (!started.ready) {
-    server.kill("SIGKILL")
-    logStream.end()
+  if (server === null || started === null || !started.ready) {
     return {
       case: spec.slug,
       ready: false,
       error: "opencode serve did not answer /agent",
-      logTail: started.log,
-      diagnostics: { status: started.lastStatus, bodyHead: started.lastBodyHead },
+      logTail: started?.log ?? "",
+      diagnostics: { ...(started?.diagnostics ?? {}), bindAttempts },
       facts: {},
       checks: [{ name: "server ready", ok: false, expected: true, actual: false }],
     }
@@ -365,7 +467,6 @@ async function runCase(spec, index, pluginPath, root) {
   server.kill("SIGTERM")
   await sleep(500)
   if (server.exitCode === null) server.kill("SIGKILL")
-  logStream.end()
 
   const servedSource = routedSkillName === undefined ? null : eccSkillSource(routedSkillName)
   const bodyIdentity = servedSource === null
@@ -405,7 +506,7 @@ async function runCase(spec, index, pluginPath, root) {
     JSON.stringify({ facts, messages: skillTurn.messages ?? [], toolResults }, null, 2),
   )
 
-  const result = { case: spec.slug, ready: true, facts, checks: [] }
+  const result = { case: spec.slug, ready: true, facts, bindAttempts, checks: [] }
   result.checks = spec.expect.map(([name, evaluate]) => ({
     name,
     ok: Boolean(evaluate(result, facts)),

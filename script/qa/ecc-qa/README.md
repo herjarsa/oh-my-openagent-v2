@@ -46,9 +46,9 @@ session count moved; `2` for a setup problem (missing `dist/`, unknown flag).
 Everything lands under `.omo/evidence/<YYYYMMDD>-ecc-qa/` (gitignored, never
 committed; summarize it in the PR body instead):
 
-- `ecc-qa.json` — the full report: per-case facts, checks, pass/fail counts.
+- `ecc-qa.json` — the full report: per-case facts, checks, bind attempts, pass/fail counts.
 - `<case>.messages.json` — the session messages and the extracted tool results.
-- `<case>.serve.log` — the opencode server log for that case.
+- `<case>.serve.log` — the opencode server log for that case, with a marker line per bind attempt.
 - `host-session-isolation.json` — host session count before/after.
 
 The probe's scratch space (the copied plugin, per-case project directories) goes
