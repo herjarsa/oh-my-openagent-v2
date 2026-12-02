@@ -2,8 +2,11 @@ name: promote-fork
 
 # Owner-approved promotion for the herjarsa fork (@herjarsa/oh-my-openagent-v2).
 # Moves an npm dist-tag (typically `latest`) between ALREADY-PUBLISHED versions.
-# Auth is OIDC trusted publishing (id-token: write, no long-lived token):
-# the npm CLI mints a short-lived token from the GitHub OIDC JWT.
+# Auth: the npm CLI only performs the OIDC token exchange inside
+# `publish --provenance`; `dist-tag` has no OIDC minting path (proven by probe
+# run 46921727946: E401). Reads stay anonymous, but the two tag-mutating steps
+# use the repo NPM_TOKEN secret (same pattern as upstream
+# npm-dist-tag-rollback.yml). The secret never leaves GitHub Actions.
 # Publishing new versions stays in publish-fork.yml; this workflow never
 # publishes, it only moves pointers. A `cleanup` flag supports no-trace
 # probes: add the tag, assert it, remove it again in the same job.
@@ -64,10 +67,11 @@ jobs:
       - name: Record dist-tags before
         run: npm dist-tags ls @herjarsa/oh-my-openagent-v2
 
-      - name: Move dist-tag (OIDC)
+      - name: Move dist-tag
         env:
           VERSION: ${{ inputs.version }}
           DIST_TAG: ${{ inputs.dist_tag }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
           npm dist-tag add "@herjarsa/oh-my-openagent-v2@$VERSION" "$DIST_TAG"
@@ -86,6 +90,7 @@ jobs:
         if: inputs.cleanup
         env:
           DIST_TAG: ${{ inputs.dist_tag }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
           npm dist-tag rm @herjarsa/oh-my-openagent-v2 "$DIST_TAG"
