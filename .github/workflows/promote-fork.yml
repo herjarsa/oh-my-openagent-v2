@@ -40,6 +40,9 @@ jobs:
   promote:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout release branch
+        uses: actions/checkout@v4
+
       - name: Setup Node for npm registry auth
         uses: actions/setup-node@v4
         with:
