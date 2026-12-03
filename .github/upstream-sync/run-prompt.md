@@ -1,6 +1,6 @@
-# upstream-weekly-sync — semantic full-repo run prompt (versioned)
+# upstream-weekly-sync — semantic full-repo run prompt (versioned v1.2.0)
 
-> Version: 1.1.0 (2026-11-15) · canonical train: `scratch/merge-12` @ `0.5.5`
+> Version: 1.2.0 (2026-12-03) · canonical train: `scratch/merge-12` @ `0.5.5`
 > (`b41c08eedbdf4fb9d7352f843ba86fa76864dd4b`, tag `v2-0.5.5` — per
 > `.omo/evidence/20261115-upstream-weekly-sync/task-1-version-chain.txt`)
 > · base pinned upstream `v5.0.0-beta.90` (`05dcba64b`) · strategy: `FORK-STRATEGY.md`
