@@ -13,6 +13,10 @@
 > (`@opencode/plugin/tui/plugin` TS2307 + `plugin-v2/*` TS2307/TS7006 per
 > `.omo/evidence/20261115-upstream-weekly-sync/task-7-ci.log`) to green BEFORE
 > classification, then gates re-eval MUST be true BEFORE merge→bump→tag→push→publish.
+> v1.2.0 adds the ECC leg (§0B, §2B): track affaan-m/ECC the same selective
+> way — content roots only, router-profile first, everything else must prove
+> it sums to the fork. ECC leg failures abort ONLY the ECC leg, never the
+> upstream leg.
 
 Copy everything below the line into the run session. Follow sections in order.
 Abort rules override everything: on abort, stop, record the marker as FAILED,
@@ -105,6 +109,46 @@ Repair rules (binding):
    (merge→bump(max(published,local)+patch)→tag `v2-0.5.6`→PAT push→publish-fork
    verifies npm version bumped).
 
+## 0B) ECC-FETCH (second source — aborts ONLY the ECC leg)
+
+ECC upstream: `https://github.com/affaan-m/ECC` (MIT, skills/agents/commands/rules
+vendor source of our `packages/shared-skills/ecc-*`). Track it with the same
+fetch→diff→classify→marker discipline, but as file-content ports, never merges
+(ECC is not our history; cherry-pick does not apply).
+
+```powershell
+git remote add ecc https://github.com/affaan-m/ECC.git 2>$null
+git fetch ecc main --tags
+if ($LASTEXITCODE -ne 0) { throw "fetch ecc main --tags failed — ABORT ECC leg only (upstream leg continues)" }
+$eccShaNow = git rev-parse ecc/main
+$eccVersion = git show "$eccShaNow:VERSION"  # e.g. 2.2.3
+"ECC SHA=$eccShaNow VERSION=$eccVersion"
+```
+
+1. Compare `$eccShaNow` vs the previous success marker''s `eccMainSha`.
+   Identical SHA: record ECC leg `status: success-empty` (still run the
+   four-root diff, empty expected). Regressed SHA (not a descendant):
+   **ABORT the ECC leg only**, record `eccStatus: aborted-regression`.
+2. Record `$eccShaNow` + `$eccVersion` in the new marker. Every ECC row
+   references this SHA + version, never a moving ref.
+3. SCOPE (hard boundary, the anti-noise rule): `skills/`, `agents/`,
+   `commands/`, `rules/` at the ECC SHA, diffed against our
+   `packages/shared-skills/ecc-{skills,agents,commands,rules}`.
+   Priority order: (a) our 37-name router profile — served-body parity is
+   the closure contract (0.5.7 shipped names without bodies; never again);
+   (b) gap skills that fit the OpenCode harness; (c) security/research
+   hardening that arrives with tests. Everything else must prove it sums.
+4. Auto-**descartada** ECC (reason required, §3 vocabulary):
+   `ecc-other-harness` (adapters/installers for Claude/Codex/Cursor/Gemini/
+   Zed/Kimi/…, `install.sh/ps1`, `ecc-universal` packaging),
+   `ecc-legacy-shim` (`legacy-command-shims/`, we carry none),
+   `ecc-docs/marketing` (`docs/`, website assets, sponsors, CHANGELOG-only),
+   `ecc-non-opencode-runtime` (anything needing a non-OpenCode runtime),
+   `ecc-docker`.
+5. Cap (ECC leg has its own, smaller budget): max 15 skills scanned, max 5
+   deep-reads (`git show <eccSha>:<path>`) per run; remainder carries over
+   with `cost.note: "ecc-cap-hit, remainder carried"`.
+
 ## 1) DIFF — semantic full-repo sweep (no hard path filter)
 
 Range: `git log <prevSha>..$shaNow --oneline` on `origin/dev`, then per-commit
@@ -148,6 +192,16 @@ ToolGuard veto guards). Large generations (e.g. 123-file senpi-task rpc core)
 go here ONLY with an explicit staged plan or move to descartada with reason
 "deferred: generation too large for one cherry-pick".
 
+## 2B) ECC-INTEGRABLE (content ports — file copies, never cherry-picks)
+
+Table columns: `ECC path@SHA | target ecc-* path | kind (new|update|gap-fill) | why it sums (profile/router/harness fit) | parity+notice plan | risk`.
+Each row MUST state: the served-body parity check (routed name resolves to a
+real body in the packed artifact — the 0.5.7 lesson), third-party notice
+handling (the docs/legal reconciliation lesson), and NO prose-test pins.
+Prefer updates to the 37-name profile and small, tested, harness-fitting
+additions. Anything needing another harness or a new runtime goes to
+descartada with reason, never here "to evaluate later".
+
 ## 3) DESCARTADA (discarded — with reason)
 
 Table columns: `SHA | subject | reason (one line, cites rule)`.
@@ -155,6 +209,12 @@ Every non-portable commit in range gets a row. Reasons cite: `docs-only`,
 `web/marketing`, `#10439-toast`, `generated-map`, `prose-test-pin`,
 `not-runtime (IS-2)`, `deferred-generation`. A docs-only commit MUST appear here
 in every run that contains one (proves the filter works).
+
+ECC rows use `ECC <path>@<sha7>` as the subject prefix and cite:
+`ecc-other-harness`, `ecc-installer/packaging`, `ecc-legacy-shim`,
+`ecc-docs/marketing`, `ecc-non-opencode-runtime`, `ecc-docker`.
+At least one ECC descartada row per run with a non-empty ECC diff (proves the
+ECC filter works — ECC ships weekly and most of it is not ours).
 
 ## 4) MARKER (`marker.json` — evidence dir, never committed)
 
@@ -166,7 +226,12 @@ in every run that contains one (proves the filter works).
   "status": "success|success-empty|aborted-fetch|aborted-regression",
   "integrable": ["<sha7>", "..."],
   "descartada": ["<sha7>", "..."],
-  "nextAction": "cherry-pick <sha7> onto scratch/merge-12 | none",
+  "eccMainSha": "<$eccShaNow full SHA>",
+  "eccVersion": "<VERSION at eccMainSha, e.g. 2.2.3>",
+  "eccStatus": "success|success-empty|aborted-fetch|aborted-regression",
+  "eccIntegrable": ["skills/<name>@<sha7>", "..."],
+  "eccDescartada": ["skills/<name>@<sha7>", "..."],
+  "nextAction": "cherry-pick <sha7> onto scratch/merge-12 | port ECC <path>@<sha7> | none",
   "cost": { "commitsScanned": 0, "filesRead": 0, "note": "cap respected" }
 }
 ```
@@ -217,5 +282,7 @@ ABORT the chain at the first failing step; record reason in marker.
 - [ ] Dry-run artifact exists (Todo 3 first run):
       `.omo/evidence/20261115-upstream-weekly-sync/task-3-prompt-dryrun.md`
       with ≥1 portable + ≥1 discarded-with-reason and a docs-only discarded row.
-- [ ] Marker written with `$shaNow` and status from §4 vocabulary.
+- [ ] Marker written with `$shaNow` and status from §4 vocabulary, PLUS
+      `eccMainSha`/`eccVersion`/`eccStatus` from the §0B vocabulary
+      (ECC leg ran or is recorded as aborted-fetch/aborted-regression).
 - [ ] If publish chain ran: npm version bump verified (registry shows `0.5.6`).
