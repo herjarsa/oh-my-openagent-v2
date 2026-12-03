@@ -1,6 +1,6 @@
-# upstream-weekly-sync — semantic full-repo run prompt (versioned v1.4.0)
+# upstream-weekly-sync — semantic full-repo run prompt (versioned v1.5.0)
 
-> Version: 1.4.0 (2026-12-03) · canonical train: `scratch/merge-12` @ `0.5.5`
+> Version: 1.5.0 (2026-12-03) · canonical train: `scratch/merge-12` @ `0.5.5`
 > (`b41c08eedbdf4fb9d7352f843ba86fa76864dd4b`, tag `v2-0.5.5` — per
 > `.omo/evidence/20261115-upstream-weekly-sync/task-1-version-chain.txt`)
 > · base pinned upstream `v5.0.0-beta.90` (`05dcba64b`) · strategy: `FORK-STRATEGY.md`
@@ -26,6 +26,11 @@
 > PUBLISHED artifact and asks momus AND oracle independently; `latest` moves
 > only on DOUBLE PASS with both verdicts on file. Any single BLOCK (or missing
 > verdict) aborts the promote — the ecc-next release stands as-is.
+> v1.5.0 turns the gate into a FIX LOOP: BLOCKs are fixed, re-verified and
+> re-reviewed (max 3 fix rounds per gate, then abort + owner flag). Sequence is
+> DOUBLE PASS → publish NEW version (§5B) → verify artifact → re-confirm both
+> → promote THAT version to latest. Never publish/promote on a single PASS,
+> never retag an immutable version.
 
 Copy everything below the line into the run session. Follow sections in order.
 Abort rules override everything: on abort, stop, record the marker as FAILED,
@@ -244,6 +249,7 @@ ECC filter works — ECC ships weekly and most of it is not ours).
   "publish": "ran <NEXT> under ecc-next, latest untouched | skipped (<reason>)",
   "promote": "ran <NEXT>, latest <prev> -> <NEXT> | skipped (<reason>)",
   "promoteGates": {"momus": true, "oracle": true},
+  "fixRounds": 0,
   "cost": { "commitsScanned": 0, "filesRead": 0, "note": "cap respected" }
 }
 ```
@@ -306,11 +312,69 @@ FORBIDDEN in this chain: moving `latest` (explicit, owner-approved promote via
 the `promote` job only, never part of the weekly run), `npm publish` by hand,
 `npm dist-tag add` by hand.
 
-## 5C) AUTO-PROMOTE (latest — only on DOUBLE PASS momus+oracle)
+## 5C) AUTO-PROMOTE (latest — fix loop until DOUBLE PASS, then publish, then promote)
 
-Runs AUTOMATICALLY in the same run when ALL of these hold, evaluated in order.
-The first failure stops the promote ONLY (record `promote: "skipped (<reason>)"`
-— the ecc-next release from §5B stands as-is, and a skip is a valid run):
+Runs AUTOMATICALLY in the same run as a FIX LOOP (max 3 fix rounds per gate;
+round 0 = initial review). Goal: DOUBLE PASS → publish NEW version (§5B) →
+verify artifact → re-confirm both → promote THAT created version to latest.
+BLOCKs are fixed, re-verified and re-reviewed — never skipped over, never
+forced through. Fail-closed throughout.
+
+### Loop (rounds 0..3):
+
+R0. Build the evidence snapshot (CI exits, classification tables, monotonicity
+    math with NEXT computed at runtime, ECC parity plan, marker reference).
+R1. Consult momus AND oracle INDEPENDENTLY with the same snapshot.
+    momus judges structure/contract: marker complete, §5 gates true, no
+    forbidden ops, no prose-test pins, cost caps respected, evidence present.
+    oracle judges correctness/release-safety: CI truly green, monotonicity
+    holds, no generation-sized port without staged plan, publish plan safe,
+    rollback path exists (previous `latest` still published, reinstallable).
+    Each writes its machine artifact (`.omo/gates/momus-promote.json`,
+    `oracle-promote.json`: `{"gate": ..., "verdict": true|false,
+    "reasons": [...], "inputs": {...}}` — booleans strict; unparsable,
+    missing, or string verdict = BLOCKED).
+R2. BOTH `verdict == true` → exit loop with DOUBLE PASS, proceed to Publish
+    below. No §5B publish and no §5C execute may run on a single PASS.
+R3. Any false/missing/unparsable → take each cited reason in turn:
+    - Fixable in the train (code/test/config/packaging/parity/notice fix):
+      apply the MINIMAL fix, one atomic commit per fix, re-run ONLY the
+      verification the fix affects (typecheck/build/test shard/artifact
+      check), capture fresh evidence for the delta.
+    - NOT fixable here (missing upstream API with no safe shim, generation
+      too large even staged, fundamental design objection, immutable
+      published artifact): do NOT force it — record
+      `promote: "aborted (<reason>)"`, flag for owner review, END the run.
+R4. Re-consult ONLY the blocking reviewer(s) with the delta (fix + fresh
+    evidence + what changed); a passing verdict stands UNLESS the fix touches
+    that reviewer''s domain — then re-consult both. Round++.
+R5. Round > 3 with any BLOCK still standing → abort:
+    `promote: "aborted (fix-loop cap-hit, blockers: ...)"`, flag owner.
+    NEVER a 4th round in the same run; leftovers carry to next weekly run.
+
+Preconditions checked every round before consulting: §5B has something to
+publish OR the candidate is fixed and re-verified; current `latest` < NEXT
+(fresh `npm dist-tags ls` — if `latest >= NEXT`, skip, do not loop).
+
+### Publish, then promote THAT version (only on DOUBLE PASS):
+
+P1. §5B chain runs for the DOUBLE-PASSed candidate → version `<NEXT>`
+    published under `ecc-next`, registry verified `ecc-next == <NEXT>`.
+P2. Published-artifact verification (AC10-style on the registry tarball —
+    counts, bodies, served==source, CLI boots `<NEXT>`). FAIL → the published
+    version is IMMUTABLE: do NOT patch, retag, or republish it. Record and
+    either open a NEW fix-loop cycle targeting `<NEXT>+patch` or abort with
+    owner flag.
+P3. Pre-promote re-confirm: BOTH reviewers re-sign with the published
+    evidence (tarball shasum, `ecc-next == <NEXT>`, pre-move `latest`,
+    monotonicity). Same loop, same cap, same R3 rules. A BLOCK here means a
+    NEW version cycle — never forcing the tag.
+P4. Dispatch publish-fork `promote` (`version=<NEXT> promote_tag=latest`,
+    no cleanup). Watch to success; any job failure → record and stop.
+P5. Lag-aware assert `dist-tags.latest == <NEXT>` AND unpinned
+    `npm view version == <NEXT>`. Record `promote: "ran <NEXT>, latest
+    <prev> -> <NEXT>"`, `promoteGates: {"momus": true, "oracle": true}`
+    with verdict paths, `fixRounds: <n>`.
 
 1. **§5B ran green in THIS run** (`publish: ran <NEXT> under ecc-next`) with
    registry verified `ecc-next == <NEXT>`. No §5B publish this run → skip
@@ -350,10 +414,13 @@ ONLY then execute, in order:
 7. Record in marker: `promote: "ran <NEXT>, latest <prev> -> <NEXT>"` +
    `promoteGates: {"momus": true, "oracle": true}` with verdict file paths.
 
-FORBIDDEN in §5C: promoting without BOTH verdict files on disk; promoting a
-version whose artifact verification failed; promoting when `latest >= NEXT`;
-hand-run `npm dist-tag add`; reusing §5 publish gate files as promote
-authorization (different decision, different artifacts).
+FORBIDDEN in §5C: publishing/promoting on a single PASS; more than 3 fix
+rounds per gate in one run; fixing a BLOCK by weakening a test or a gate
+instead of the code; publishing/promoting without BOTH verdict files on disk
+for THAT round; promoting a version whose artifact verification failed;
+promoting when `latest >= NEXT`; retagging or republishing an immutable
+version; hand-run `npm dist-tag add` / `npm publish`; reusing §5 publish gate
+files as promote authorization (different decision, different artifacts).
 
 ## 6) VERIFY (before DoneClaim)
 
@@ -372,5 +439,6 @@ authorization (different decision, different artifacts).
       the reason.
 - [ ] If promote ran: registry shows `latest == <NEXT>` AND unpinned resolve
       `== <NEXT>`; BOTH verdict files exist with `verdict == true` (boolean
-      strict). If skipped: marker states which precondition failed and which
+      strict), `fixRounds` recorded, BOTH re-confirms on the published evidence
+      present. If skipped/aborted: marker states which round failed, which
       reviewer blocked (if any).
