@@ -1,6 +1,6 @@
-# upstream-weekly-sync — semantic full-repo run prompt (versioned v1.5.0)
+# upstream-weekly-sync — semantic full-repo run prompt (versioned v1.5.1)
 
-> Version: 1.5.0 (2026-12-03) · canonical train: `scratch/merge-12` @ `0.5.5`
+> Version: 1.5.1 (2026-12-03) · canonical train: `scratch/merge-12` @ `0.5.5`
 > (`b41c08eedbdf4fb9d7352f843ba86fa76864dd4b`, tag `v2-0.5.5` — per
 > `.omo/evidence/20261115-upstream-weekly-sync/task-1-version-chain.txt`)
 > · base pinned upstream `v5.0.0-beta.90` (`05dcba64b`) · strategy: `FORK-STRATEGY.md`
@@ -31,8 +31,13 @@
 > DOUBLE PASS → publish NEW version (§5B) → verify artifact → re-confirm both
 > → promote THAT version to latest. Never publish/promote on a single PASS,
 > never retag an immutable version.
+> v1.5.1 changes NOTHING normative: same rules as v1.5.0, version bumped
+> because the scheduled task now holds a PINNED POINTER to this file (not a
+> pasted copy — the 20k schedule-prompt limit made copies diverge). To change
+> behavior, bump this version AND the pin. If invoked with a mismatched pin,
+> ABORT with status aborted-version-mismatch.
 
-Copy everything below the line into the run session. Follow sections in order.
+Executable runbook starts below the line. When invoked via the schedule pointer, read THIS FILE from the worktree — do not rely on a pasted copy. Follow sections in order.
 Abort rules override everything: on abort, stop, record the marker as FAILED,
 keep evidence, do NOT tag/publish/merge.
 
