@@ -1,6 +1,6 @@
-# upstream-weekly-sync — semantic full-repo run prompt (versioned v1.2.0)
+# upstream-weekly-sync — semantic full-repo run prompt (versioned v1.3.0)
 
-> Version: 1.2.0 (2026-12-03) · canonical train: `scratch/merge-12` @ `0.5.5`
+> Version: 1.3.0 (2026-12-03) · canonical train: `scratch/merge-12` @ `0.5.5`
 > (`b41c08eedbdf4fb9d7352f843ba86fa76864dd4b`, tag `v2-0.5.5` — per
 > `.omo/evidence/20261115-upstream-weekly-sync/task-1-version-chain.txt`)
 > · base pinned upstream `v5.0.0-beta.90` (`05dcba64b`) · strategy: `FORK-STRATEGY.md`
@@ -17,6 +17,11 @@
 > way — content roots only, router-profile first, everything else must prove
 > it sums to the fork. ECC leg failures abort ONLY the ECC leg, never the
 > upstream leg.
+> v1.3.0 closes the loop: when gates are true AND integrable content was
+> applied, the run EXECUTES the §5B publish chain itself (GitHub tag push +
+> npm publish under ecc-next) instead of stopping at classification.
+> `latest` is NEVER moved by this run — that stays an explicit, owner-approved
+> promote. All versions are computed at runtime; nothing is hardcoded.
 
 Copy everything below the line into the run session. Follow sections in order.
 Abort rules override everything: on abort, stop, record the marker as FAILED,
@@ -105,9 +110,9 @@ Repair rules (binding):
 3. If unfixable (missing upstream API with no safe shim): ABORT with reason
    (`status: aborted-ci-unfixable` + log excerpt), do NOT proceed.
 4. ONLY after CI green proceed to §1 semantic classification, then §5 gates
-   re-eval (MUST be true), then §5B strict publish chain
-   (merge→bump(max(published,local)+patch)→tag `v2-0.5.6`→PAT push→publish-fork
-   verifies npm version bumped).
+   re-eval (MUST be true), then §5B auto publish chain (merge→runtime-computed
+   bump→tag→PAT push→publish-fork verifies npm version bumped; versions are
+   NEVER hardcoded).
 
 ## 0B) ECC-FETCH (second source — aborts ONLY the ECC leg)
 
@@ -232,6 +237,7 @@ ECC filter works — ECC ships weekly and most of it is not ours).
   "eccIntegrable": ["skills/<name>@<sha7>", "..."],
   "eccDescartada": ["skills/<name>@<sha7>", "..."],
   "nextAction": "cherry-pick <sha7> onto scratch/merge-12 | port ECC <path>@<sha7> | none",
+  "publish": "ran <NEXT> under ecc-next, latest untouched | skipped (<reason>)",
   "cost": { "commitsScanned": 0, "filesRead": 0, "note": "cap respected" }
 }
 ```
@@ -248,9 +254,9 @@ ECC filter works — ECC ships weekly and most of it is not ours).
 4. **No prose-test pins.** Never add tests asserting prompt/markdown wording,
    headings, or section order.
 5. **Monotonicity.** Next publish tag = `max(published, local) + patch`; ABORT
-   publish if proposed `<= published` (registry `latest` is floor; today floor
-   is `0.5.5` → next `0.5.6` / `v2-0.5.6`). Unpublished local tags
-   (`v2-0.2.5`, `v2-0.2.6`, `v2-0.5.0..v2-0.5.4`) must NOT be pushed.
+   publish if proposed `<= published` (registry `latest` is floor; compute
+   floor and NEXT at runtime, never hardcode versions). Unpublished local tags
+   (`v2-0.2.5`, `v2-0.2.6`, `v2-0.5.0..v2-0.5.4`, or any other local-only tag) must NOT be pushed.
 6. **Cost cap per run:** max 30 commits classified, max 15 files deep-read
    (`git show <sha> -- <file>`), stop at cap and mark `cost.note: "cap-hit,
    range truncated at <sha7>"` with the remainder carried to next run.
@@ -261,17 +267,34 @@ ECC filter works — ECC ships weekly and most of it is not ours).
    `.omo/gates/*.json` after CI-REPAIR + classification; BOTH MUST be true
    before §5B. If either is false, stop — no merge/tag/push/publish.
 
-## 5B) PUBLISH CHAIN (strict order — only if CI green + gates true)
+## 5B) PUBLISH CHAIN (auto at end of run — only if CI green + gates true)
+
+Runs AUTOMATICALLY in the same run when §5 gates re-eval is BOTH true AND
+integrable content was applied (upstream cherry-picks and/or ECC ports).
+Otherwise record `publish: "skipped (<reason>)"` in the marker and STOP —
+no tag, no push, no publish (a classify-only run is a valid run).
 
 Strict order, no skipping, no reordering:
 
-1. merge (cherry-pick integrable onto `scratch/merge-12`, one SHA at a time)
-2. bump (`max(published, local) + patch` → today `0.5.6`)
-3. tag (`v2-0.5.6`)
-4. PAT push (tags + train only; never push unpublished local tags)
-5. publish-fork (verify npm version bumped: registry `latest`/`next` reflects `0.5.6`)
+1. merge — cherry-pick integrable onto `scratch/merge-12`, one SHA at a time;
+   apply ECC ports as file copies with parity+notice evidence, one atomic
+   commit per port, never a squash blob.
+2. bump — compute at runtime, never hardcode:
+   `NEXT = max(npm latest, local package.json version) + patch`.
+   Refuse if `NEXT <= published`.
+3. tag — `v2-<NEXT>`.
+4. PAT push — the train branch + the new tag ONLY. Never push unpublished
+   local tags from other lines.
+5. publish-fork — the `v2-*` tag push triggers publish-fork, which publishes
+   under `ecc-next` (explicit dist-tag, never implicit `latest`) and asserts
+   the guard-skip on already-published versions. Verify the registry shows
+   `ecc-next == <NEXT>` and `latest` UNTOUCHED by this run.
 
 ABORT the chain at the first failing step; record reason in marker.
+
+FORBIDDEN in this chain: moving `latest` (explicit, owner-approved promote via
+the `promote` job only, never part of the weekly run), `npm publish` by hand,
+`npm dist-tag add` by hand.
 
 ## 6) VERIFY (before DoneClaim)
 
@@ -285,4 +308,6 @@ ABORT the chain at the first failing step; record reason in marker.
 - [ ] Marker written with `$shaNow` and status from §4 vocabulary, PLUS
       `eccMainSha`/`eccVersion`/`eccStatus` from the §0B vocabulary
       (ECC leg ran or is recorded as aborted-fetch/aborted-regression).
-- [ ] If publish chain ran: npm version bump verified (registry shows `0.5.6`).
+- [ ] If publish chain ran: registry shows `ecc-next == <NEXT>` (computed at
+      runtime) and `latest` untouched by this run; if skipped: marker states
+      the reason.
