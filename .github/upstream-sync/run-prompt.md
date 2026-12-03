@@ -1,6 +1,6 @@
-# upstream-weekly-sync — semantic full-repo run prompt (versioned v1.3.0)
+# upstream-weekly-sync — semantic full-repo run prompt (versioned v1.4.0)
 
-> Version: 1.3.0 (2026-12-03) · canonical train: `scratch/merge-12` @ `0.5.5`
+> Version: 1.4.0 (2026-12-03) · canonical train: `scratch/merge-12` @ `0.5.5`
 > (`b41c08eedbdf4fb9d7352f843ba86fa76864dd4b`, tag `v2-0.5.5` — per
 > `.omo/evidence/20261115-upstream-weekly-sync/task-1-version-chain.txt`)
 > · base pinned upstream `v5.0.0-beta.90` (`05dcba64b`) · strategy: `FORK-STRATEGY.md`
@@ -22,6 +22,10 @@
 > npm publish under ecc-next) instead of stopping at classification.
 > `latest` is NEVER moved by this run — that stays an explicit, owner-approved
 > promote. All versions are computed at runtime; nothing is hardcoded.
+> v1.4.0 adds §5C AUTO-PROMOTE: after a green §5B publish, the run verifies the
+> PUBLISHED artifact and asks momus AND oracle independently; `latest` moves
+> only on DOUBLE PASS with both verdicts on file. Any single BLOCK (or missing
+> verdict) aborts the promote — the ecc-next release stands as-is.
 
 Copy everything below the line into the run session. Follow sections in order.
 Abort rules override everything: on abort, stop, record the marker as FAILED,
@@ -238,6 +242,8 @@ ECC filter works — ECC ships weekly and most of it is not ours).
   "eccDescartada": ["skills/<name>@<sha7>", "..."],
   "nextAction": "cherry-pick <sha7> onto scratch/merge-12 | port ECC <path>@<sha7> | none",
   "publish": "ran <NEXT> under ecc-next, latest untouched | skipped (<reason>)",
+  "promote": "ran <NEXT>, latest <prev> -> <NEXT> | skipped (<reason>)",
+  "promoteGates": {"momus": true, "oracle": true},
   "cost": { "commitsScanned": 0, "filesRead": 0, "note": "cap respected" }
 }
 ```
@@ -266,6 +272,10 @@ ECC filter works — ECC ships weekly and most of it is not ours).
 8. **CI green + gates true before publish chain.** Re-evaluate
    `.omo/gates/*.json` after CI-REPAIR + classification; BOTH MUST be true
    before §5B. If either is false, stop — no merge/tag/push/publish.
+9. **Publish gates do NOT authorize `latest` moves.** The §5B chain ends at
+   `ecc-next`. Moving `latest` needs its own double gate (§5C): published-
+   artifact verification PLUS explicit PASS from momus AND oracle, each
+   recorded as a machine artifact. No verdict file = BLOCKED (fail-closed).
 
 ## 5B) PUBLISH CHAIN (auto at end of run — only if CI green + gates true)
 
@@ -296,6 +306,55 @@ FORBIDDEN in this chain: moving `latest` (explicit, owner-approved promote via
 the `promote` job only, never part of the weekly run), `npm publish` by hand,
 `npm dist-tag add` by hand.
 
+## 5C) AUTO-PROMOTE (latest — only on DOUBLE PASS momus+oracle)
+
+Runs AUTOMATICALLY in the same run when ALL of these hold, evaluated in order.
+The first failure stops the promote ONLY (record `promote: "skipped (<reason>)"`
+— the ecc-next release from §5B stands as-is, and a skip is a valid run):
+
+1. **§5B ran green in THIS run** (`publish: ran <NEXT> under ecc-next`) with
+   registry verified `ecc-next == <NEXT>`. No §5B publish this run → skip
+   (`nothing published to promote`).
+2. **Published-artifact verification (AC10-style, against the registry tarball,
+   never local dist):** temp-dir `npm pack @herjarsa/oh-my-openagent-v2@<NEXT>`,
+   then assert: file count sane vs local `npm pack --dry-run`; ECC roots
+   present (`dist/ecc-skills|agents|commands|rules` counts match the build);
+   router marker + profile present in the packed bundle; every routed name has
+   a packed body; served body == source (BOM-insensitive) for all routed
+   names; isolated install boots and CLI reports `<NEXT>`. ANY failure →
+   skip (`artifact verification FAILED`) — and flag for owner review.
+3. **Monotonicity:** current `latest` < `<NEXT>` (fresh `npm dist-tags ls`).
+   If `latest >= <NEXT>` → skip (`latest already ahead`).
+4. **Double gate — momus AND oracle, INDEPENDENT, both on file:**
+   consult each reviewer as a subagent with the SAME evidence snapshot
+   (published version + tarball shasum, artifact-verification results,
+   `ecc-next == <NEXT>` proof, `latest` pre-move value, monotonicity math,
+   marker reference). momus judges structure/contract: marker complete, §5
+   gates true, no forbidden ops, evidence present. oracle judges
+   correctness/release-safety: artifact verified, publish chain green,
+   promote target exactly `<NEXT>`, rollback path exists (previous `latest`
+   still published and reinstallable).
+   Each writes a machine artifact (`.omo/gates/momus-promote.json`,
+   `oracle-promote.json`: `{"gate": ..., "verdict": true|false,
+   "reasons": [...], "inputs": {...}}` — booleans strict, fail-closed:
+   unparsable/missing/string verdict = BLOCKED).
+   BOTH `verdict == true` REQUIRED. A single `false`, missing file, or
+   timeout → skip (`double gate BLOCKED by <momus|oracle>: <reason>`).
+
+ONLY then execute, in order:
+
+5. Dispatch publish-fork `promote` job: `version=<NEXT> promote_tag=latest`
+   (no cleanup). Watch to success; any job failure → record and stop.
+6. Assert post (lag-aware poll, same retry as §5B): `dist-tags.latest ==
+   <NEXT>` AND unpinned `npm view version == <NEXT>`.
+7. Record in marker: `promote: "ran <NEXT>, latest <prev> -> <NEXT>"` +
+   `promoteGates: {"momus": true, "oracle": true}` with verdict file paths.
+
+FORBIDDEN in §5C: promoting without BOTH verdict files on disk; promoting a
+version whose artifact verification failed; promoting when `latest >= NEXT`;
+hand-run `npm dist-tag add`; reusing §5 publish gate files as promote
+authorization (different decision, different artifacts).
+
 ## 6) VERIFY (before DoneClaim)
 
 - [ ] `bun run typecheck` EXIT 0 + `bun run build` EXIT 0 (CI-REPAIR green, §0A log excerpt in evidence).
@@ -311,3 +370,7 @@ the `promote` job only, never part of the weekly run), `npm publish` by hand,
 - [ ] If publish chain ran: registry shows `ecc-next == <NEXT>` (computed at
       runtime) and `latest` untouched by this run; if skipped: marker states
       the reason.
+- [ ] If promote ran: registry shows `latest == <NEXT>` AND unpinned resolve
+      `== <NEXT>`; BOTH verdict files exist with `verdict == true` (boolean
+      strict). If skipped: marker states which precondition failed and which
+      reviewer blocked (if any).
