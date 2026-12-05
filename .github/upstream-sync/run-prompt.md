@@ -1,7 +1,8 @@
 # upstream-weekly-sync - semantic full-repo run prompt, Version: 1.6.0
 
 > Version: 1.6.0 (2026-12-05) | canonical train: `main` @ `0.5.8` (tag `v2-0.5.8`, `733844a8df`)
-> | upstream: remote `origin` = `code-yeongyu/oh-my-openagent`, branch `dev` (fetch `origin dev --tags`)
+> | upstream: remote `upstream` = `code-yeongyu/oh-my-openagent` (added by 0 when missing), branch `dev` (fetch `upstream dev --tags`)
+> | fork remote: `fork` = `herjarsa/oh-my-openagent-v2` (added by 0 when missing); every push targets it
 > | fork: `herjarsa/oh-my-openagent-v2`, remote `fork`
 > | package: `@herjarsa/oh-my-openagent-v2` | publish: `.github/workflows/publish-fork.yml` on a `v2-*` tag push, dist-tag `ecc-next`, GitHub OIDC, never implicit `latest`
 > | promote: same workflow, `workflow_dispatch` with `promote_tag`; the ONLY path that moves `latest`
@@ -16,7 +17,7 @@
 > v1.4.0 adds 5C AUTO-PROMOTE: after a green 5B publish, verify the PUBLISHED artifact and ask momus AND oracle independently; `latest` moves only on DOUBLE PASS with both verdicts on file. Any single BLOCK (or missing verdict) aborts the promote; the `ecc-next` release stands as-is.
 > v1.5.0 turns the gate into a FIX LOOP: BLOCKs are fixed, re-verified and re-reviewed (max 3 fix rounds per gate, then abort + owner flag). Sequence: DOUBLE PASS -> publish NEW version (5B) -> verify artifact -> re-confirm both -> promote THAT version to `latest`. Never publish/promote on a single PASS, never retag an immutable version.
 > v1.5.1 changes NOTHING normative: same rules as v1.5.0, version bumped because the scheduled task now holds a PINNED POINTER to this file (not a pasted copy). To change behavior, bump this version AND the pin. If invoked with a mismatched pin, ABORT with status `aborted-version-mismatch`.
-> v1.6.0 re-anchors the run to the live OpenCode 2 line: canonical train `main` @ `v2-0.5.8`, upstream `origin/dev` as the only upstream, runtime scope limited to the OpenCode plugin tree (inherited Senpi fixtures are not runtime), CI baselines observed live instead of hardcoded, gates produced BY the run under `.omo/gates/`, new 0C ANCHOR GUARDS (runbook pin, version floor, promote job) fail-closed, and the schedule-pin contract documented in section 7.
+> v1.6.0 re-anchors the run to the live OpenCode 2 line: canonical train `main` @ `v2-0.5.8`, the upstream remote's `dev` branch as the only upstream, runtime scope limited to the OpenCode plugin tree (inherited Senpi fixtures are not runtime), CI baselines observed live instead of hardcoded, gates produced BY the run under `.omo/gates/`, new 0C ANCHOR GUARDS (runbook pin, version floor, promote job) fail-closed, and the schedule-pin contract documented in section 7.
 
 Executable runbook starts below the line. When invoked via the schedule pointer, read THIS FILE from the worktree - do not rely on a pasted copy. Follow sections in order.
 Abort rules override everything: on abort, stop, record `marker.json` in the evidence dir with a `status` from the section 4 vocabulary, keep evidence, do NOT tag/publish/merge. Every abort path below writes that marker before stopping.
@@ -26,12 +27,29 @@ Abort rules override everything: on abort, stop, record `marker.json` in the evi
 ## 0) FETCH (first command, abort if it fails)
 
 ```powershell
-git fetch origin dev --tags
-if ($LASTEXITCODE -ne 0) { throw "fetch origin dev --tags failed - ABORT run (aborted-fetch)" }
+# Resolve both remotes by URL, never by name: a fresh clone names its own repo
+# `origin`, and fetching that would diff the fork against itself.
+$upstreamUrl = 'https://github.com/code-yeongyu/oh-my-openagent.git'
+$forkUrl = 'https://github.com/herjarsa/oh-my-openagent-v2.git'
 
-$shaNow = (git rev-parse origin/dev).Trim()
+git remote get-url upstream 2>$null | Out-Null
+if ($LASTEXITCODE -ne 0) { git remote add upstream $upstreamUrl }
+if ((git remote get-url upstream).Trim() -notmatch 'code-yeongyu/oh-my-openagent') {
+  throw "remote upstream does not point at code-yeongyu/oh-my-openagent - ABORT run (aborted-fetch)"
+}
+
+git remote get-url fork 2>$null | Out-Null
+if ($LASTEXITCODE -ne 0) { git remote add fork $forkUrl }
+if ((git remote get-url fork).Trim() -notmatch 'herjarsa/oh-my-openagent-v2') {
+  throw "remote fork does not point at herjarsa/oh-my-openagent-v2 - ABORT run (aborted-fetch)"
+}
+
+git fetch upstream dev --tags
+if ($LASTEXITCODE -ne 0) { throw "fetch upstream dev --tags failed - ABORT run (aborted-fetch)" }
+
+$shaNow = (git rev-parse upstream/dev).Trim()
 git rev-parse "${shaNow}^{commit}" | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "origin/dev does not resolve to a commit - ABORT run (aborted-fetch)" }
+if ($LASTEXITCODE -ne 0) { throw "upstream/dev does not resolve to a commit - ABORT run (aborted-fetch)" }
 
 $runDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
 $evidenceDir = ".omo/evidence/${runDate}-upstream-weekly-sync"
@@ -63,7 +81,7 @@ if ($LASTEXITCODE -ne 0) {
 git merge-base --is-ancestor $prevSha $shaNow
 if ($LASTEXITCODE -ne 0) {
   Write-Json "$evidenceDir/marker.json" @{ runDate = $runDate; status = "aborted-regression"; originDevSha = $shaNow; prevSha = $prevSha }
-  throw "origin/dev regressed vs $prevSha - ABORT run (aborted-regression)"
+  throw "upstream/dev regressed vs $prevSha - ABORT run (aborted-regression)"
 }
 ```
 
@@ -332,7 +350,7 @@ Get-ChildItem ".omo/evidence" -Directory -Filter "*-upstream-weekly-sync" -Error
 
 ## 1) DIFF - semantic full-repo sweep (no hard path filter)
 
-Range: `git log "$prevSha..$shaNow" --oneline` on `origin/dev`, then per-commit
+Range: `git log "$prevSha..$shaNow" --oneline` on `upstream/dev`, then per-commit
 `git show --stat <sha>` plus targeted `git show <sha> -- <file>` for behavior files.
 
 You MUST sweep the FULL repo, explicitly including (never excluding by path). The runtime
@@ -415,6 +433,9 @@ non-empty ECC diff (proves the ECC filter works - ECC ships weekly and most of i
 
 ## 4) MARKER (`marker.json` - evidence dir, never committed)
 
+The SHA fields keep their original names for schema stability: `originDevSha` is the
+upstream `dev` commit the run diffs from (remote `upstream`), and `origin_dev_sha` in the
+tracked idempotency marker is the same value.
 ```jsonc
 {
   "runDate": "<YYYY-MM-DD>",
@@ -466,7 +487,7 @@ the classification tables and the gate verdicts exist for that SHA.
 ## 5) GATES (blocking)
 
 1. **No merge/rebase.** Cherry-pick only, one SHA at a time onto the train worktree checked out from `main`. Never
-   `git merge origin/dev`, never rebase `main`, never force-push the train.
+   `git merge upstream/dev`, never rebase `main`, never force-push the train.
 2. **No forbidden commits.** Never commit `dist/`, `.codegraph/`, `graphify-out/`,
    `.omo/evidence/` or `.omo/gates/`. Evidence and gate verdicts stay local (`#8703`).
    Never `git add -f` an evidence file.
