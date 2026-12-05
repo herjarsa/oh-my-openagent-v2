@@ -5,6 +5,7 @@
 #   bash script/qa/ecc-qa/run.sh                 # local run (opencode on PATH)
 #   bash script/qa/ecc-qa/run.sh --docker omo-qa # same matrix inside a container image
 #   bash script/qa/ecc-qa/run.sh --out <dir>     # override the evidence directory
+#   bash script/qa/ecc-qa/run.sh --case <slug>   # run one case (batched runs, CI shards)
 #
 # Evidence is written under .omo/evidence/ (gitignored) and never committed.
 set -uo pipefail
@@ -14,6 +15,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 DATE_STAMP="$(date +%Y%m%d)"
 OUT_DIR="$REPO_ROOT/.omo/evidence/$DATE_STAMP-ecc-qa"
 DOCKER_IMAGE=""
+CASE_SLUG=""
 CONTAINER_REPO="/workspaces/omo"
 
 while [ "$#" -gt 0 ]; do
@@ -21,6 +23,11 @@ while [ "$#" -gt 0 ]; do
     --docker)
       DOCKER_IMAGE="${2:-}"
       [ -n "$DOCKER_IMAGE" ] || { echo "[ecc-qa] --docker needs an image name" >&2; exit 2; }
+      shift 2
+      ;;
+    --case)
+      CASE_SLUG="${2:-}"
+      [ -n "$CASE_SLUG" ] || { echo "[ecc-qa] --case needs a slug" >&2; exit 2; }
       shift 2
       ;;
     --out)
@@ -68,7 +75,7 @@ if [ -n "$DOCKER_IMAGE" ]; then
     -v "$REPO_ROOT:$CONTAINER_REPO" \
     -v "$OUT_DIR:/qa-out" \
     "$DOCKER_IMAGE" \
-    bash -lc "cd $CONTAINER_REPO && set -a && . /qa-out/.qa-sandbox.sh >/dev/null && set +a && node script/qa/ecc-qa/probe.mjs --repo $CONTAINER_REPO --out /qa-out --assert"
+    bash -lc "cd $CONTAINER_REPO && set -a && . /qa-out/.qa-sandbox.sh >/dev/null && set +a && node script/qa/ecc-qa/probe.mjs --repo $CONTAINER_REPO --out /qa-out --assert${CASE_SLUG:+ --case $CASE_SLUG}"
   status=$?
 else
   echo "[ecc-qa] running the matrix in a local sandbox"
@@ -76,7 +83,7 @@ else
   set -a
   . "$SANDBOX_HELPER" >/dev/null
   set +a
-  node "$REPO_ROOT/script/qa/ecc-qa/probe.mjs" --repo "$REPO_ROOT" --out "$OUT_DIR" --assert
+  node "$REPO_ROOT/script/qa/ecc-qa/probe.mjs" --repo "$REPO_ROOT" --out "$OUT_DIR" --assert ${CASE_SLUG:+--case $CASE_SLUG}
   status=$?
 fi
 
