@@ -89,8 +89,18 @@ function materializePlugin(root) {
   return join(pluginDirectory, "plugin.mjs")
 }
 
+// opencode installs the fake provider's npm runtime (26 packages, ~64 MB) into
+// <config home>/opencode/node_modules on boot, and only a plugin boot triggers it.
+// A sharded run gives every case a fresh sandbox, so every case paid that install.
+// run.sh mounts one persistent config home shared by the cases, so the install is a
+// once-per-machine cost instead of a per-case one. Sessions stay in XDG_DATA_HOME,
+// which is still per-run, so the isolation proof is unchanged.
+function resolveConfigHome() {
+  return process.env.OMO_ECC_CONFIG_HOME ?? process.env.XDG_CONFIG_HOME ?? fail("XDG_CONFIG_HOME unset")
+}
+
 function writeOpencodeConfig(pluginPath, fakePort) {
-  const configDirectory = join(process.env.XDG_CONFIG_HOME ?? fail("XDG_CONFIG_HOME unset"), "opencode")
+  const configDirectory = join(resolveConfigHome(), "opencode")
   fs.mkdirSync(configDirectory, { recursive: true })
   const config = {
     $schema: "https://opencode.ai/config.json",

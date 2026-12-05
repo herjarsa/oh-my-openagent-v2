@@ -160,8 +160,17 @@ folder.
 ## Requirements
 
 - `dist/index.js` and `node_modules/zod` in the tree (`bun install && bun run build`).
-- `opencode` on PATH whose plugin service activates. OpenCode 2.x currently does
-  not finish activating plugin services, so use a container image with a working
-  version (the matrix was validated on 1.17.7 via `--docker`).
+- `opencode` on PATH whose version is **at least** the `@opencode-ai/plugin`
+  version the package compiles against (see the root `package.json`). A host older
+  than that API wedges while loading *any* plugin: on 1.17.7 a four-line plugin
+  that only logs and returns `{}` already leaves `serve` listening but never
+  answering, at ~900 MB RSS. `run.sh` reads the declared version and fails closed,
+  so this can no longer pass as a product failure.
+- opencode can install the fake provider's npm runtime into
+  `<config home>/opencode/node_modules` on boot (26 packages, ~64 MB, measured in
+  a container sandbox). `run.sh` shares one config home
+  (`.omo/ecc-config-home`) across cases so that tree is not rebuilt per case;
+  sessions stay in the per-run `XDG_DATA_HOME`, so the isolation proof is
+  unchanged.
 - `node` on the host for the local path; the container path takes its runtime
   from the image. `curl` and `jq` are never needed: the probe uses plain Node.
