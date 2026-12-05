@@ -1,6 +1,6 @@
 # upstream-weekly-sync - semantic full-repo run prompt, Version: 1.6.0
 
-> Version: 1.6.0 (2026-12-05) | canonical train: `main` @ `0.5.8` (tag `v2-0.5.8`, `733844a8df`)
+> Version: 1.6.0 (2026-12-05) | canonical train: `main` (the fork's `main`, carrying the highest published `v2-*` release; never a pinned SHA)
 > | upstream: remote `upstream` = `code-yeongyu/oh-my-openagent` (added by 0 when missing), branch `dev` (fetch `upstream dev --tags`)
 > | fork remote: `fork` = `herjarsa/oh-my-openagent-v2` (added by 0 when missing); every push targets it
 > | fork: `herjarsa/oh-my-openagent-v2`, remote `fork`
@@ -17,7 +17,7 @@
 > v1.4.0 adds 5C AUTO-PROMOTE: after a green 5B publish, verify the PUBLISHED artifact and ask momus AND oracle independently; `latest` moves only on DOUBLE PASS with both verdicts on file. Any single BLOCK (or missing verdict) aborts the promote; the `ecc-next` release stands as-is.
 > v1.5.0 turns the gate into a FIX LOOP: BLOCKs are fixed, re-verified and re-reviewed (max 3 fix rounds per gate, then abort + owner flag). Sequence: DOUBLE PASS -> publish NEW version (5B) -> verify artifact -> re-confirm both -> promote THAT version to `latest`. Never publish/promote on a single PASS, never retag an immutable version.
 > v1.5.1 changes NOTHING normative: same rules as v1.5.0, version bumped because the scheduled task now holds a PINNED POINTER to this file (not a pasted copy). To change behavior, bump this version AND the pin. If invoked with a mismatched pin, ABORT with status `aborted-version-mismatch`.
-> v1.6.0 re-anchors the run to the live OpenCode 2 line: canonical train `main` @ `v2-0.5.8`, the upstream remote's `dev` branch as the only upstream, runtime scope limited to the OpenCode plugin tree (inherited Senpi fixtures are not runtime), CI baselines observed live instead of hardcoded, gates produced BY the run under `.omo/gates/`, new 0C ANCHOR GUARDS (runbook pin, version floor, promote job) fail-closed, and the schedule-pin contract documented in section 7.
+> v1.6.0 re-anchors the run to the live OpenCode 2 line: the canonical train `main`, the upstream remote's `dev` branch as the only upstream, runtime scope limited to the OpenCode plugin tree (inherited Senpi fixtures are not runtime), CI baselines observed live instead of hardcoded, gates produced BY the run under `.omo/gates/`, new 0C ANCHOR GUARDS (runbook pin, version floor, promote job) fail-closed, and the schedule-pin contract documented in section 7.
 
 Executable runbook starts below the line. When invoked via the schedule pointer, read THIS FILE from the worktree - do not rely on a pasted copy. Follow sections in order.
 Abort rules override everything: on abort, stop, record `marker.json` in the evidence dir with a `status` from the section 4 vocabulary, keep evidence, do NOT tag/publish/merge. Every abort path below writes that marker before stopping.
@@ -543,7 +543,7 @@ Both use the identical shape:
     "integrableCount": 0,
     "descartadaCount": 0,
     "docsOnlyDiscarded": true,
-    "monotonicity": { "floor": "0.5.8", "local": "0.5.8", "proposedNext": "0.5.9", "proposedTag": "v2-0.5.9" },
+    "monotonicity": { "floor": "<max(latest, ecc-next)>", "local": "<package.json version>", "proposedNext": "<NEXT>", "proposedTag": "v2-<NEXT>" },
     "markerPath": "<evidence marker.json>"
   }
 }
