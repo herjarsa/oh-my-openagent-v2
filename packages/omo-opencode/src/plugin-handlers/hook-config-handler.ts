@@ -1,5 +1,17 @@
 import type { PluginComponents } from "./plugin-components-loader"
-import { setPluginHooksConfigs } from "../hooks/claude-code-hooks/config"
+import { setPluginHooksConfigs as defaultSetPluginHooksConfigs } from "../hooks/claude-code-hooks/config"
+
+type SetPluginHooksConfigs = typeof defaultSetPluginHooksConfigs
+
+let setPluginHooksConfigsImpl: SetPluginHooksConfigs = defaultSetPluginHooksConfigs
+
+export function _setHookConfigSetterForTesting(impl: SetPluginHooksConfigs): void {
+  setPluginHooksConfigsImpl = impl
+}
+
+export function _resetHookConfigSetterForTesting(): void {
+  setPluginHooksConfigsImpl = defaultSetPluginHooksConfigs
+}
 import { log } from "../shared"
 
 export function applyHookConfig(params: {
@@ -19,5 +31,5 @@ export function applyHookConfig(params: {
   // (the plugin host's project directory), so any setup where the two
   // diverge — worktree, launcher chdir, dev sandbox — silently dropped
   // every plugin hook even though `applyHookConfig` ran. See #4001 / #4179.
-  setPluginHooksConfigs(process.cwd(), pluginComponents.hooksConfigs)
+  setPluginHooksConfigsImpl(process.cwd(), pluginComponents.hooksConfigs)
 }

@@ -2,21 +2,28 @@ const { afterAll, afterEach, beforeEach, describe, expect, mock, test } = requir
 const { mkdtempSync, rmSync } = require("node:fs")
 const { tmpdir } = require("node:os")
 const { join } = require("node:path")
-const { restoreModuleMocksForTestFile } = await import("../testing/module-mock-lifecycle")
+import type { PluginHooksConfig } from "../hooks/claude-code-hooks/types"
 
-const mockSetPluginHooksConfigs = mock(() => {})
+const {
+  applyHookConfig,
+  _setHookConfigSetterForTesting,
+  _resetHookConfigSetterForTesting,
+} = await import("./hook-config-handler")
 
-mock.module("../hooks/claude-code-hooks/config", () => ({
-  setPluginHooksConfigs: mockSetPluginHooksConfigs,
-}))
+// No mock.module here: the handler exposes a test seam, so this file never
+// replaces the hooks config module in the shared registry (a partial module
+// mock leaked into claude-code-hooks/config.test.ts and broke it).
+const mockSetPluginHooksConfigs = mock(
+  (...args: [string, PluginHooksConfig[]]): void => {
+    void args
+  },
+)
 
-const { applyHookConfig } = await import("./hook-config-handler")
+_setHookConfigSetterForTesting(mockSetPluginHooksConfigs)
 
 afterAll(() => {
-  mock.restore()
-  restoreModuleMocksForTestFile(import.meta.url)
+  _resetHookConfigSetterForTesting()
 })
-
 describe("applyHookConfig", () => {
   let originalCwd = ""
   const tempDirs: string[] = []

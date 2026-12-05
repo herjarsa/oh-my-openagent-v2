@@ -5,7 +5,10 @@ import { chmodSync, mkdtempSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 
-import { processWithCli } from "./cli-runner"
+// Import under a query string so this file always exercises the real module:
+// sibling test files replace it with mock.module and the mock registry is
+// process-wide (same pattern as hook?before-after).
+const { processWithCli } = await import("./cli-runner?isolated")
 import type { PendingCall } from "./types"
 import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
 

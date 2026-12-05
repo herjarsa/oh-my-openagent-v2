@@ -42,7 +42,11 @@ describe("findProjectRoot", () => {
     // then
     expect(firstResult).toBe(projectRoot);
     expect(secondResult).toBe(projectRoot);
-    expect(thirdResult).toBeNull();
+    // The walk continues above the fixture, so an ancestor of tmpdir may still
+    // carry a project marker; the cache clear must only stop resolving the
+    // fixture's own, now removed, marker.
+    expect(thirdResult).not.toBe(projectRoot);
+    expect(thirdResult?.startsWith(testRoot) ?? false).toBe(false);
   });
 
   it("reuses cached ancestor project root for sibling start paths", async () => {

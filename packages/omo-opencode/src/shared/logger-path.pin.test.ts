@@ -5,7 +5,10 @@ import * as fs from "fs"
 import * as os from "os"
 import * as path from "path"
 
-import { _flushForTesting, _resetLoggerForTesting, _setLoggerForTesting, getLogFilePath, log } from "./logger"
+// The logger module holds process-wide singleton state and other test files
+// replace it with mock.module; import under a query string so this file always
+// exercises the real implementation (same pattern as hook?before-after).
+const { _flushForTesting, _resetLoggerForTesting, _setLoggerForTesting, getLogFilePath, log } = await import("./logger?isolated")
 
 const TEST_PREFIX = "oh-my-opencode-logger-path-pin"
 

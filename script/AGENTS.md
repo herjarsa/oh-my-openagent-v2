@@ -36,6 +36,7 @@ Build, publish, QA, and repo-invariant automation. Run via `bun run <script>` fr
 
 - `fixtures/` -- shared script test fixtures (vendored LSP build owner).
 - `agent/` -- dev-env contract: `setup.sh`, `cleanup.sh`, `cleanup-hook.sh`, `docker-dev.sh`, `qa-sandbox.sh`, `qa-docker.sh` (see root AGENTS.md DEVELOPMENT ENVIRONMENT).
+- `qa/` -- reusable QA drivers. `ecc-qa/` (`bun run qa:ecc`) drives the six ECC profile cases against the built plugin under the `qa-sandbox.sh` XDG isolation and writes its report to gitignored `.omo/evidence/` (see `qa/ecc-qa/README.md`).
 
 ## TESTS (61 `*.test.ts`)
 

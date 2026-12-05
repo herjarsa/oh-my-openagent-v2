@@ -1,7 +1,10 @@
 /// <reference path="../../../../bun-test.d.ts" />
 
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test"
-import * as tmuxModule from "../tmux"
+// Import under a query string so this file always exercises the real module:
+// sibling test files replace it with mock.module and the mock registry is
+// process-wide (same pattern as hook?before-after).
+const tmuxModule = await import("../tmux?isolated")
 
 type MockTmuxCommandResult = {
   success: boolean

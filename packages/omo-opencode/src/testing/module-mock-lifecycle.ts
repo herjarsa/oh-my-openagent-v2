@@ -204,8 +204,16 @@ export function installModuleMockLifecycle(
       delegateRestore()
     }
 
+    // Only builtin specifiers are re-registered. A user module re-registered here
+    // uses its resolved file: URL, and bun then keeps that absolute mock above the
+    // mocks a later test file registers for the same module, which turned
+    // runtime-fallback's logger mock into a silent no-op when the suite ran it
+    // after message-builder. Files that need their own module mocks across their
+    // tests call preserveModuleMocksForTestFile instead.
     for (const snapshot of snapshotsToReplay) {
-      delegateModule(snapshot.restoreSpecifier, snapshot.restoreFactory)
+      if (snapshot.restoreSpecifier.startsWith("node:")) {
+        delegateModule(snapshot.restoreSpecifier, snapshot.restoreFactory)
+      }
     }
     replayActiveMocks()
   }

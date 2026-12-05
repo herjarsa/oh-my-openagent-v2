@@ -6,6 +6,7 @@ import { clearCommandLoaderCache } from "../../features/claude-code-command-load
 import type { LoadedSkill } from "../../features/opencode-skill-loader/types"
 // Import real shared module to avoid mock leaking to other test files
 import * as shared from "../../shared"
+import { createAutoSlashCommandHook, type AutoSlashCommandHookOptions } from "./hook"
 import type {
   AutoSlashCommandHookInput,
   AutoSlashCommandHookOutput,
@@ -13,7 +14,16 @@ import type {
   CommandExecuteBeforeOutput,
 } from "./types"
 
-type AutoSlashCommandModule = typeof import("./hook")
+// Without an explicit skill list the hook runs a full skill discovery (seven
+// directory scans) on every call. Project skill discovery walks up from cwd, so
+// even a temp-dir cwd picked up the developer's real ~/.claude and ~/.agents
+// trees: ~0.5s per call on this machine and several seconds under CI load, which
+// is what pushed individual tests against their 5s budget. These cases resolve
+// slash commands, not skills, so they pass an explicit empty list; the no-options
+// fallback stays covered by the leak suite in this directory.
+function createHook(options?: AutoSlashCommandHookOptions) {
+  return createAutoSlashCommandHook({ skills: [], ...options })
+}
 
 function createMockInput(sessionID: string, messageID?: string): AutoSlashCommandHookInput {
   return {
@@ -40,7 +50,6 @@ describe("createAutoSlashCommandHook", () => {
   let tempDir = ""
   let originalWorkingDirectory = ""
   let logCalls: Array<[string, unknown?]>
-  let createAutoSlashCommandHook: AutoSlashCommandModule["createAutoSlashCommandHook"]
 
   beforeEach(async () => {
     clearCommandLoaderCache()
@@ -51,9 +60,6 @@ describe("createAutoSlashCommandHook", () => {
     })
     tempDir = mkdtempSync(join(tmpdir(), "omo-auto-slash-hook-test-"))
     originalWorkingDirectory = process.cwd()
-
-    const autoSlashCommandModule = await import(`./hook?test=${Date.now()}-${Math.random()}`)
-    createAutoSlashCommandHook = autoSlashCommandModule.createAutoSlashCommandHook
   })
 
   afterEach(() => {
@@ -75,7 +81,7 @@ describe("createAutoSlashCommandHook", () => {
       )
       process.chdir(tempDir)
 
-      const hook = createAutoSlashCommandHook({ directory: projectDir })
+      const hook = createHook({ directory: projectDir })
       const input = createMockInput(`test-session-project-${Date.now()}`)
       const output = createMockOutput("/project-only-command")
 
@@ -90,7 +96,7 @@ describe("createAutoSlashCommandHook", () => {
 
     it("should not modify message when command not found", async () => {
       // given a slash command that doesn't exist
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const sessionID = `test-session-notfound-${Date.now()}`
       const input = createMockInput(sessionID)
       const output = createMockOutput("/nonexistent-command args")
@@ -105,7 +111,7 @@ describe("createAutoSlashCommandHook", () => {
 
     it("should not modify message for unknown command (feature inactive)", async () => {
       // given unknown slash command
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const sessionID = `test-session-tags-${Date.now()}`
       const input = createMockInput(sessionID)
       const output = createMockOutput("/some-command")
@@ -120,7 +126,7 @@ describe("createAutoSlashCommandHook", () => {
 
     it("should not modify for unknown command (no prepending)", async () => {
       // given unknown slash command
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const sessionID = `test-session-replace-${Date.now()}`
       const input = createMockInput(sessionID)
       const output = createMockOutput("/test-cmd some args")
@@ -137,7 +143,7 @@ describe("createAutoSlashCommandHook", () => {
   describe("no slash command", () => {
     it("should do nothing for regular text", async () => {
       // given regular text without slash
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const sessionID = `test-session-regular-${Date.now()}`
       const input = createMockInput(sessionID)
       const output = createMockOutput("Just regular text")
@@ -152,7 +158,7 @@ describe("createAutoSlashCommandHook", () => {
 
     it("should do nothing for slash in middle of text", async () => {
       // given slash in middle
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const sessionID = `test-session-middle-${Date.now()}`
       const input = createMockInput(sessionID)
       const output = createMockOutput("Please run /commit later")
@@ -169,7 +175,7 @@ describe("createAutoSlashCommandHook", () => {
   describe("goal command", () => {
     it("should inject template for /goal via chat.message", async () => {
       // given goal command
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const sessionID = `test-session-goal-${Date.now()}`
       const input = createMockInput(sessionID)
       const output = createMockOutput("/goal implement the feature")
@@ -188,7 +194,7 @@ describe("createAutoSlashCommandHook", () => {
 
     it("should inject template for /goal with no args via chat.message", async () => {
       // given bare goal command
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const sessionID = `test-session-goal-empty-${Date.now()}`
       const input = createMockInput(sessionID)
       const output = createMockOutput("/goal")
@@ -207,7 +213,7 @@ describe("createAutoSlashCommandHook", () => {
   describe("already processed", () => {
     it("should skip if auto-slash-command tags already present", async () => {
       // given text with existing tags
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const sessionID = `test-session-existing-${Date.now()}`
       const input = createMockInput(sessionID)
       const output = createMockOutput(
@@ -226,7 +232,7 @@ describe("createAutoSlashCommandHook", () => {
   describe("code blocks", () => {
     it("should NOT detect command inside code block", async () => {
       // given command inside code block
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const sessionID = `test-session-codeblock-${Date.now()}`
       const input = createMockInput(sessionID)
       const output = createMockOutput("```\n/commit\n```")
@@ -243,7 +249,7 @@ describe("createAutoSlashCommandHook", () => {
   describe("edge cases", () => {
     it("should handle empty text", async () => {
       // given empty text
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const sessionID = `test-session-empty-${Date.now()}`
       const input = createMockInput(sessionID)
       const output = createMockOutput("")
@@ -255,7 +261,7 @@ describe("createAutoSlashCommandHook", () => {
 
     it("should handle just slash", async () => {
       // given just slash
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const sessionID = `test-session-slash-only-${Date.now()}`
       const input = createMockInput(sessionID)
       const output = createMockOutput("/")
@@ -270,7 +276,7 @@ describe("createAutoSlashCommandHook", () => {
 
     it("should handle command with special characters in args (not found = no modification)", async () => {
       // given command with special characters that doesn't exist
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const sessionID = `test-session-special-${Date.now()}`
       const input = createMockInput(sessionID)
       const output = createMockOutput('/execute "test & stuff <tag>"')
@@ -285,7 +291,7 @@ describe("createAutoSlashCommandHook", () => {
 
     it("should handle multiple text parts (unknown command = no modification)", async () => {
       // given multiple text parts with unknown command
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const sessionID = `test-session-multi-${Date.now()}`
       const input = createMockInput(sessionID)
       const output: AutoSlashCommandHookOutput = {
@@ -322,7 +328,7 @@ describe("createAutoSlashCommandHook", () => {
 
     it("should not modify output for unknown command", async () => {
       //#given
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const input = createCommandInput("nonexistent-command-xyz")
       const output = createCommandOutput("original text")
       const originalText = output.parts[0].text
@@ -336,7 +342,7 @@ describe("createAutoSlashCommandHook", () => {
 
     it("should add text part when parts array is empty and command is unknown", async () => {
       //#given
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const input = createCommandInput("nonexistent-command-abc")
       const output = createCommandOutput()
 
@@ -349,7 +355,7 @@ describe("createAutoSlashCommandHook", () => {
 
     it("should inject template for builtin goal command", async () => {
       //#given
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const input = createCommandInput("goal")
       const output = createCommandOutput("original")
 
@@ -363,7 +369,7 @@ describe("createAutoSlashCommandHook", () => {
 
     it("should not duplicate injection when command output is already tagged", async () => {
       //#given
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const input = createCommandInput("goal")
       const taggedContent = "<auto-slash-command>\n/goal Command\n</auto-slash-command>"
       const output = createCommandOutput(taggedContent)
@@ -379,7 +385,7 @@ describe("createAutoSlashCommandHook", () => {
 
     it("should inject template for builtin goal command with arguments", async () => {
       //#given
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const input = createCommandInput("goal", "implement auth flow")
       const output = createCommandOutput("original")
 
@@ -395,7 +401,7 @@ describe("createAutoSlashCommandHook", () => {
 
     it("should pass command arguments correctly", async () => {
       //#given
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const input = createCommandInput("some-command", "arg1 arg2 arg3")
       const output = createCommandOutput("original")
 
@@ -414,7 +420,7 @@ describe("createAutoSlashCommandHook", () => {
 
     it("should not duplicate injection when parts already contain auto-slash-command tags (#3724)", async () => {
       //#given - parts already have tags (as if chat.message hook already ran)
-      const hook = createAutoSlashCommandHook()
+      const hook = createHook()
       const input = createCommandInput("goal")
       const alreadyTagged = "<auto-slash-command>\n/goal Command\n## Command Instructions\ntemplate content\n</auto-slash-command>"
       const output: CommandExecuteBeforeOutput = {
@@ -449,7 +455,7 @@ describe("createAutoSlashCommandHook", () => {
     it("should replace message with skill template when skill is used as slash command via chat.message", async () => {
       // given a hook with a skill
       const skill = createTestSkill("my-test-skill", "This is the skill template content")
-      const hook = createAutoSlashCommandHook({ skills: [skill] })
+      const hook = createHook({ skills: [skill] })
       const sessionID = `test-session-skill-chat-${Date.now()}`
       const input = createMockInput(sessionID)
       const output = createMockOutput("/my-test-skill some arguments")
@@ -466,7 +472,7 @@ describe("createAutoSlashCommandHook", () => {
     it("does not replace synthetic slash text with a skill template", async () => {
       // given
       const skill = createTestSkill("my-test-skill", "This is the skill template content")
-      const hook = createAutoSlashCommandHook({ skills: [skill] })
+      const hook = createHook({ skills: [skill] })
       const sessionID = `test-session-skill-synthetic-${Date.now()}`
       const input = createMockInput(sessionID)
       const output: AutoSlashCommandHookOutput = {
@@ -485,7 +491,7 @@ describe("createAutoSlashCommandHook", () => {
     it("should inject skill template via command.execute.before", async () => {
       // given a hook with a skill
       const skill = createTestSkill("my-test-skill", "Skill template for command execute")
-      const hook = createAutoSlashCommandHook({ skills: [skill] })
+      const hook = createHook({ skills: [skill] })
       const input: CommandExecuteBeforeInput = {
         command: "my-test-skill",
         sessionID: `test-session-skill-cmd-${Date.now()}-${Math.random()}`,
@@ -521,7 +527,7 @@ describe("createAutoSlashCommandHook", () => {
           load: async () => "Lazy loaded skill content here",
         },
       }
-      const hook = createAutoSlashCommandHook({ skills: [skill] })
+      const hook = createHook({ skills: [skill] })
       const sessionID = `test-session-lazy-skill-${Date.now()}`
       const input = createMockInput(sessionID)
       const output = createMockOutput("/lazy-skill")

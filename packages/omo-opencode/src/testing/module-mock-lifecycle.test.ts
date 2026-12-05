@@ -111,7 +111,7 @@ describe("installModuleMockLifecycle", () => {
     expect(events).toEqual(["delegate:restore"])
   })
 
-  test("#given unpreserved active module mock #when global test setup cleans up #then original exports are restored", () => {
+  test("#given unpreserved active module mock #when global test setup cleans up #then the mock is dropped without re-registering the module", () => {
     // given
     const events: string[] = []
     const mockApi = {
@@ -138,10 +138,12 @@ describe("installModuleMockLifecycle", () => {
     lifecycle.restoreModuleMocks()
 
     // then
+    // Bun's own restore is the only thing that runs: re-registering the original
+    // exports under the resolved file: URL left an absolute mock that shadowed the
+    // next test file's mock for the same module.
     expect(events).toEqual([
       "module:./dependency:mocked",
       "delegate:restore",
-      "module:resolved:./dependency:original",
       "delegate:restore",
     ])
   })
@@ -356,7 +358,7 @@ describe("installModuleMockLifecycle", () => {
     ])
   })
 
-  test("#given restore caller has no owned module mocks #when mock.restore runs #then unpreserved module mocks from other owners are restored", () => {
+  test("#given restore caller has no owned module mocks #when mock.restore runs #then unpreserved module mocks from other owners are dropped", () => {
     // given
     const events: string[] = []
     let callerUrl = "file:///repo/tests/owner.test.ts"
@@ -385,7 +387,6 @@ describe("installModuleMockLifecycle", () => {
     expect(events).toEqual([
       "module:./dependency-a:mock-a",
       "delegate:restore",
-      "module:file:///repo/tests/owner.test.ts:./dependency-a:original",
     ])
   })
 

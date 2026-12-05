@@ -1,8 +1,22 @@
 import { execFileSync } from "node:child_process"
 import { existsSync, realpathSync } from "node:fs"
+import { userInfo } from "node:os"
 import { dirname, join, resolve, win32 } from "node:path"
 
 const worktreePathCache = new Map<string, string | undefined>()
+
+interface AncestorWalkBoundary {
+  readonly directory: string
+  readonly includeDirectory: boolean
+}
+
+let accountHomeDirectoryOverride: string | undefined
+let hasAccountHomeDirectoryOverride = false
+
+export function _setAccountHomeDirectoryForTesting(directory?: string): void {
+  accountHomeDirectoryOverride = directory
+  hasAccountHomeDirectoryOverride = directory !== undefined
+}
 
 function normalizePath(path: string): string {
   const resolvedPath = process.platform !== "win32" && win32.isAbsolute(path) ? path : resolve(path)
@@ -32,6 +46,49 @@ function pathKey(path: string): string {
   return process.platform === "win32" ? normalized.toLowerCase() : normalized
 }
 
+function findAccountHomeDirectory(): string | undefined {
+  if (hasAccountHomeDirectoryOverride) {
+    return accountHomeDirectoryOverride
+  }
+
+  const homeDrive = process.env.HOMEDRIVE
+  const homePath = process.env.HOMEPATH
+  if (process.platform === "win32" && homeDrive && homePath) {
+    return `${homeDrive}${homePath}`
+  }
+
+  try {
+    const homeDirectory = userInfo().homedir
+    return homeDirectory.length > 0 ? homeDirectory : undefined
+  } catch (error) {
+    if (!(error instanceof Error)) {
+      throw error
+    }
+    return undefined
+  }
+}
+
+function resolveAncestorWalkBoundary(
+  startDirectory: string,
+  stopDirectory?: string,
+): AncestorWalkBoundary | undefined {
+  if (stopDirectory) {
+    return { directory: stopDirectory, includeDirectory: true }
+  }
+
+  const worktreePath = detectWorktreePath(startDirectory)
+  if (worktreePath) {
+    return { directory: worktreePath, includeDirectory: true }
+  }
+
+  const accountHomeDirectory = findAccountHomeDirectory()
+  if (!accountHomeDirectory) {
+    return undefined
+  }
+
+  return { directory: accountHomeDirectory, includeDirectory: false }
+}
+
 function findGitMetadataRoot(startDirectory: string): string | undefined {
   let currentDirectory = normalizePath(startDirectory)
 
@@ -52,15 +109,19 @@ function findGitMetadataRoot(startDirectory: string): string | undefined {
 function findAncestorDirectories(
   startDirectory: string,
   targetPaths: ReadonlyArray<ReadonlyArray<string>>,
-  stopDirectory?: string,
+  boundary: AncestorWalkBoundary | undefined,
 ): string[] {
   const directories: string[] = []
   const seen = new Set<string>()
   let currentDirectory = normalizePath(startDirectory)
-  const resolvedStopDirectory = stopDirectory ? normalizePath(stopDirectory) : undefined
-  const stopDirectoryKey = resolvedStopDirectory ? pathKey(resolvedStopDirectory) : undefined
+  const boundaryDirectoryKey = boundary ? pathKey(normalizePath(boundary.directory)) : undefined
 
   while (true) {
+    const currentDirectoryKey = pathKey(currentDirectory)
+    if (boundaryDirectoryKey === currentDirectoryKey && boundary?.includeDirectory === false) {
+      return directories
+    }
+
     for (const targetPath of targetPaths) {
       const candidateDirectory = join(currentDirectory, ...targetPath)
       if (!existsSync(candidateDirectory)) {
@@ -77,7 +138,7 @@ function findAncestorDirectories(
       directories.push(normalizedCandidateDirectory)
     }
 
-    if (stopDirectoryKey === pathKey(currentDirectory)) {
+    if (boundaryDirectoryKey === currentDirectoryKey) {
       return directories
     }
 
@@ -131,7 +192,7 @@ export function findProjectClaudeSkillDirs(startDirectory: string, stopDirectory
   return findAncestorDirectories(
     startDirectory,
     [[".claude", "skills"]],
-    stopDirectory ?? detectWorktreePath(startDirectory),
+    resolveAncestorWalkBoundary(startDirectory, stopDirectory),
   )
 }
 
@@ -139,7 +200,7 @@ export function findProjectAgentsSkillDirs(startDirectory: string, stopDirectory
   return findAncestorDirectories(
     startDirectory,
     [[".agents", "skills"]],
-    stopDirectory ?? detectWorktreePath(startDirectory),
+    resolveAncestorWalkBoundary(startDirectory, stopDirectory),
   )
 }
 
@@ -150,7 +211,7 @@ export function findProjectOpencodeSkillDirs(startDirectory: string, stopDirecto
       [".opencode", "skills"],
       [".opencode", "skill"],
     ],
-    stopDirectory ?? detectWorktreePath(startDirectory),
+    resolveAncestorWalkBoundary(startDirectory, stopDirectory),
   )
 }
 
@@ -161,6 +222,6 @@ export function findProjectOpencodeCommandDirs(startDirectory: string, stopDirec
       [".opencode", "commands"],
       [".opencode", "command"],
     ],
-    stopDirectory ?? detectWorktreePath(startDirectory),
+    resolveAncestorWalkBoundary(startDirectory, stopDirectory),
   )
 }

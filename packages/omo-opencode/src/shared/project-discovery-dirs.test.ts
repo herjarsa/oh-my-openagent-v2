@@ -17,8 +17,10 @@ describe("project-discovery-dirs", () => {
     mkdirSync(TEST_DIR, { recursive: true })
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     mock.restore()
+    const { _setAccountHomeDirectoryForTesting } = await import("./project-discovery-dirs")
+    _setAccountHomeDirectoryForTesting(undefined)
     rmSync(TEST_DIR, { recursive: true, force: true })
   })
 
@@ -60,6 +62,36 @@ describe("project-discovery-dirs", () => {
 
     expect(findProjectClaudeSkillDirs(child, project)).toEqual([
       canonicalPath(join(project, ".claude", "skills")),
+    ])
+  })
+
+  it("#given a cwd inside the account home with no repository #when finding opencode command dirs #then the account home commands are not treated as project commands", async () => {
+    const accountHome = join(TEST_DIR, "home")
+    const child = join(accountHome, "work", "app")
+    mkdirSync(join(accountHome, ".opencode", "commands"), { recursive: true })
+    mkdirSync(child, { recursive: true })
+    const { _setAccountHomeDirectoryForTesting, clearWorktreeCache, findProjectOpencodeCommandDirs } =
+      await import("./project-discovery-dirs")
+    _setAccountHomeDirectoryForTesting(accountHome)
+    clearWorktreeCache()
+
+    expect(findProjectOpencodeCommandDirs(child)).toEqual([])
+  })
+
+  it("#given a non-repository project nested under the account home #when finding opencode command dirs #then the project commands are found and the walk stops at the account home", async () => {
+    const accountHome = join(TEST_DIR, "home")
+    const project = join(accountHome, "work", "project")
+    const child = join(project, "packages", "app")
+    mkdirSync(join(project, ".opencode", "commands"), { recursive: true })
+    mkdirSync(join(accountHome, ".opencode", "commands"), { recursive: true })
+    mkdirSync(child, { recursive: true })
+    const { _setAccountHomeDirectoryForTesting, clearWorktreeCache, findProjectOpencodeCommandDirs } =
+      await import("./project-discovery-dirs")
+    _setAccountHomeDirectoryForTesting(accountHome)
+    clearWorktreeCache()
+
+    expect(findProjectOpencodeCommandDirs(child)).toEqual([
+      canonicalPath(join(project, ".opencode", "commands")),
     ])
   })
 })
