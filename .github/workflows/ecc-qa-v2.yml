@@ -1,0 +1,133 @@
+name: ECC QA (2.2.5 host)
+
+# The 2.2.5 leg of the Todo 11 matrix: the same 14 cases / 17 sub-runs as
+# ecc-qa.yml, driven natively on the runner against OpenCode 2.2.5 installed
+# from npm (`@opencode/cli@2.2.5`). ecc-qa.yml stays untouched — it remains the
+# 1.17.7 v1-path control — so this leg can fail without moving the control.
+# Expected difference vs the control: v2 `/api/*` paths instead of bare v1
+# paths, the `plugins:` config key with the default-export shim, and Basic
+# auth on every probe fetch. A green leg proves plugin activation on the
+# release host; a red leg with `eccAgents: 0` is adjudicated per the plan
+# (genuine host defect -> D2 dossier, never weakened checks).
+
+on:
+  push:
+    branches: [tmp/wavec-todo10]
+  workflow_dispatch:
+
+concurrency:
+  group: ecc-qa-v2-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ecc-qa-v2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: "1"
+            cases: "skill-ecc guard-destructive"
+          - shard: "2"
+            cases: "guard-commit-quality guard-config-protection"
+          - shard: "3"
+            cases: "guard-doc-file-warning profiles-empty profile-unknown"
+          - shard: "4"
+            cases: "disabled-skills user-wins route-implement route-verify route-security offgate-would-route route-none"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-1.4.2-${{ hashFiles('bun.lock') }}
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Build plugin
+        run: bun run build
+
+      - name: Verify the ECC pack reached dist
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f dist/index.js || { echo "::error::dist/index.js is missing"; exit 1; }
+          test -d dist/ecc-agents || { echo "::error::dist/ecc-agents is missing; the ECC pack did not materialize"; exit 1; }
+
+      - name: Install the 2.2.5 host
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install -g @opencode/cli@2.2.5
+          host_version="$(opencode --version 2>/dev/null | tail -1)"
+          echo "[ecc-qa-v2] host $host_version"
+          case "$host_version" in
+            *2.2.5*) ;;
+            *) echo "::error::expected the 2.2.5 host, got: $host_version"; exit 1 ;;
+          esac
+
+      - name: Run the ECC profile shard
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "[ecc-qa-v2] shard ${{ matrix.shard }} cases: ${{ matrix.cases }}"
+          for ecc_case in ${{ matrix.cases }}; do
+            bun run qa:ecc -- --out "$RUNNER_TEMP/ecc-qa-v2/batch/$ecc_case" --case "$ecc_case"
+          done
+
+      - name: Publish the ECC QA report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ecc-qa-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ecc-qa-v2/batch/
+          if-no-files-found: warn
+          overwrite: false
+
+      - name: Summarize the ECC QA shard
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          reports=("$RUNNER_TEMP/ecc-qa-v2/batch/"*/ecc-qa.json)
+          if [ "${#reports[@]}" -eq 0 ]; then
+            echo "No case reports were produced in shard ${{ matrix.shard }}; the shard did not reach any case." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "### ECC QA cases, 2.2.5 host (shard ${{ matrix.shard }})"
+            echo
+            echo "| Case | Result |"
+            echo "| --- | --- |"
+            for report in "${reports[@]}"; do
+              jq -r '.cases[] | "| `" + .case + "` | " + (if ([.checks[].ok] | all) then "PASS" else "FAIL" end) + " |"' "$report"
+            done
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: ECC live QA (2.2.5 host)
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Builds the plugin and runs one 14-case ECC shard (of 4) natively on the runner against OpenCode 2.2.5 (`@opencode/cli@2.2.5`), v2 `/api/*` paths with Basic auth.
+            - Publishes per-case reports into the shared `ecc-qa-v2-${{ github.run_id }}-${{ github.run_attempt }}` artifact (merged across shards; merge locally per README for one matrix report).
+            - Fails when any case fails, when a positive case shows `eccAgents: 0`, or when the sandbox changes the host session count.
+          JOB_SUMMARY_NEXT: Download the artifact, read the shard's `batch/<case>/ecc-qa.json`, then the failing case's `*.messages.json` and `*.serve.log`.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

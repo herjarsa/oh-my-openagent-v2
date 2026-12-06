@@ -215,7 +215,11 @@ function writeOpencodeConfig(pluginPath, fakePort, flavor) {
       },
     },
   }
-  fs.writeFileSync(join(configDirectory, "opencode.json"), JSON.stringify(config, null, 2))
+  const configBody = JSON.stringify(config, null, 2)
+  fs.writeFileSync(join(configDirectory, "opencode.json"), configBody)
+  // OpenCode 2.x resolves its user config from opencode.jsonc; writing both
+  // filenames keeps the probe independent of which one the host prefers.
+  fs.writeFileSync(join(configDirectory, "opencode.jsonc"), configBody)
 }
 
 // The fixed base ports this script used to hardcode (4600/4740 + case index) collide
@@ -533,9 +537,15 @@ async function driveTurn(baseUrl, prompt, timeoutMs = 120_000) {
   if (!session.ok || typeof sessionId !== "string") {
     return { ok: false, error: `session create failed (${session.status}): ${session.body}` }
   }
-  const sent = await postJson(`${baseUrl}${api(`/session/${sessionId}/message`)}`, {
-    parts: [{ type: "text", text: prompt }],
-  })
+  // OpenCode 2.x has no POST /session/{id}/message (GET only): the turn is
+  // posted to /session/{id}/prompt with a { text } body (see /openapi.json).
+  // v1 keeps the bare /session/{id}/message route with { parts }.
+  const sent =
+    HOST.flavor === "v2"
+      ? await postJson(`${baseUrl}${api(`/session/${sessionId}/prompt`)}`, { text: prompt })
+      : await postJson(`${baseUrl}${api(`/session/${sessionId}/message`)}`, {
+          parts: [{ type: "text", text: prompt }],
+        })
   if (!sent.ok) return { ok: false, error: `message failed (${sent.status}): ${sent.body}` }
 
   const deadline = Date.now() + timeoutMs
@@ -781,7 +791,7 @@ async function runSubRun(variant, index, pluginPath, root) {
     JSON.stringify({ facts, messages: skillTurn.messages ?? [], toolResults }, null, 2),
   )
 
-  const result = { case: variant.slug, label, ready: true, facts, bindAttempts }
+  const result = { case: variant.slug, label, ready: true, facts, bindAttempts, error: skillTurn.error ?? null }
   const checks = (variant.expect ?? []).map(([name, evaluate]) => ({
     name,
     ok: Boolean(evaluate(result, facts)),
