@@ -1,16 +1,10 @@
 // postinstall.mjs
-// Runs after npm install to verify platform binary is available
+// Runs after npm install to verify the fork's bundled CLI is present
 
-import { readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import {
-  getPlatformPackageCandidates,
-  getBinaryPath,
-  resolvePlatformPackageBaseName,
-} from "./bin/platform.js";
-import { detectPlatformBinaryMismatch } from "./bin/version-mismatch.js";
 
 const require = createRequire(import.meta.url);
 
@@ -75,38 +69,12 @@ function checkOpenCodeVersion() {
   }
 }
 
-/**
- * Detect libc family on Linux
- */
-function getLibcFamily() {
-  if (process.platform !== "linux") {
-    return undefined;
-  }
-  
-  try {
-    const detectLibc = require("detect-libc");
-    return detectLibc.familySync();
-  } catch {
-    return null;
-  }
-}
-
 function readMainPackageJson() {
   try {
     return JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
   } catch {
     return null;
   }
-}
-
-function getPackageBaseName() {
-  const packageJson = readMainPackageJson();
-  return resolvePlatformPackageBaseName(packageJson?.name || "oh-my-opencode");
-}
-
-function getMainPackageVersion() {
-  const packageJson = readMainPackageJson();
-  return packageJson?.version ?? null;
 }
 
 function invalidateOpenCodePluginCache() {
@@ -127,21 +95,24 @@ function invalidateOpenCodePluginCache() {
   }
 }
 
-function readPlatformPackageVersion(pkg) {
-  try {
-    const platformPackageJsonPath = require.resolve(`${pkg}/package.json`);
-    const packageJson = JSON.parse(readFileSync(platformPackageJsonPath, "utf8"));
-    return packageJson.version ?? null;
-  } catch {
-    return null;
-  }
+/**
+ * The fork ships its own CLI bundles (dist/cli for bun, dist/cli-node for node).
+ * There are no platform packages to resolve; a missing bundle means the build
+ * did not run before packing.
+ * @returns {string[]} relative paths of the bundled CLI entries that exist
+ */
+function findBundledCliEntries() {
+  const candidates = ["dist/cli/index.js", "dist/cli-node/index.js"];
+  return candidates.filter((relativePath) => {
+    try {
+      return existsSync(new URL(`./${relativePath}`, import.meta.url));
+    } catch {
+      return false;
+    }
+  });
 }
 
 function main() {
-  const { platform, arch } = process;
-  const libcFamily = getLibcFamily();
-  const packageBaseName = getPackageBaseName();
-
   // npm >= 7 hides lifecycle output unless --foreground-scripts, so this notice is
   // best-effort: the reliable migration surfaces are the CHANGELOG, docs, and README.
   console.log(RENAME_NOTICE);
@@ -158,42 +129,16 @@ function main() {
   }
 
   try {
-    const packageCandidates = getPlatformPackageCandidates({
-      platform,
-      arch,
-      libcFamily,
-      packageBaseName,
-    });
+    const bundledCliEntries = findBundledCliEntries();
 
-    const resolvedPackage = packageCandidates.find((pkg) => {
-      try {
-        require.resolve(getBinaryPath(pkg, platform));
-        return true;
-      } catch {
-        return false;
-      }
-    });
-
-    if (!resolvedPackage) {
+    if (bundledCliEntries.length === 0) {
       throw new Error(
-        `No platform binary package installed. Tried: ${packageCandidates.join(", ")}`
+        "No bundled CLI found. Looked for dist/cli/index.js and dist/cli-node/index.js"
       );
     }
 
-    const mismatch = detectPlatformBinaryMismatch({
-      mainVersion: getMainPackageVersion(),
-      platformVersion: readPlatformPackageVersion(resolvedPackage),
-      platformPackage: resolvedPackage,
-    });
-    if (mismatch) {
-      console.warn(`⚠ oh-my-opencode platform binary version mismatch detected`);
-      console.warn(`  ${packageBaseName}: ${mismatch.mainVersion}`);
-      console.warn(`  ${mismatch.platformPackage}: ${mismatch.platformVersion}`);
-      console.warn(`  The startup banner may show the stale version until the platform binary is updated.`);
-      console.warn(`  Fix: npm install -g ${packageBaseName}@${mismatch.mainVersion} ${mismatch.platformPackage}@${mismatch.mainVersion}`);
-    }
-
-    console.log(`✓ oh-my-opencode binary installed for ${platform}-${arch} (${resolvedPackage})`);
+    const mainVersion = readMainPackageJson()?.version ?? "unknown";
+    console.log(`✓ oh-my-openagent CLI installed (${bundledCliEntries.join(", ")}) at ${mainVersion}`);
   } catch (error) {
     console.warn(`⚠ oh-my-opencode: ${error.message}`);
     console.warn(`  The CLI may not work on this platform.`);

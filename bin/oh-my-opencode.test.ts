@@ -6,7 +6,6 @@ import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile }
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { getPlatformPackageCandidates } from "./platform.js";
 
 const testRoots: string[] = [];
 
@@ -15,7 +14,7 @@ afterEach(async () => {
 });
 
 describe("lazycodex bin wrapper", () => {
-  test("runs the platform package launcher through Node", async () => {
+  test("runs the bundled bun CLI through BUN_BINARY", async () => {
     // #given
     const fixture = await createLazyCodexFixture();
     const nodePath = Bun.which("node") ?? "node";
@@ -23,11 +22,12 @@ describe("lazycodex bin wrapper", () => {
     // #when
     const result = spawnSync(nodePath, [fixture.lazycodexBin, "install", "--no-tui"], {
       encoding: "utf8",
-      env: createWrapperTestEnv(fixture),
+      env: createWrapperTestEnv(fixture, { BUN_BINARY: nodePath }),
     });
 
     // #then
     expect(result.status).toBe(23);
+    expect((await readFile(join(fixture.captureDir, "cli-kind"), "utf8")).trim()).toBe("bun");
     expect((await readFile(join(fixture.captureDir, "env"), "utf8")).trim()).toBe("lazycodex");
     expect(await canonicalizePackageRootCapture(fixture)).toBe(await realpath(fixture.root));
     expect(await realpath((await readFile(join(fixture.captureDir, "exec-path"), "utf8")).trim())).toBe(await realpath(nodePath));
@@ -37,7 +37,7 @@ describe("lazycodex bin wrapper", () => {
     ]);
   });
 
-  test("runs the platform binary when published under an npm scope", async () => {
+  test("runs the bundled CLI when published under an npm scope", async () => {
     // #given
     const fixture = await createLazyCodexFixture({ packageName: "@code-yeongyu/lazycodex" });
     const nodePath = Bun.which("node") ?? "node";
@@ -45,7 +45,7 @@ describe("lazycodex bin wrapper", () => {
     // #when
     const result = spawnSync(nodePath, [fixture.lazycodexBin, "install", "--no-tui"], {
       encoding: "utf8",
-      env: createWrapperTestEnv(fixture),
+      env: createWrapperTestEnv(fixture, { BUN_BINARY: nodePath }),
     });
 
     // #then
@@ -58,7 +58,7 @@ describe("lazycodex bin wrapper", () => {
     ]);
   });
 
-  test("routes the lazycodex-ai package to the Codex installer via the oh-my-openagent platform family", async () => {
+  test("routes the lazycodex-ai package install to the bundled CLI with the lazycodex-ai invocation name", async () => {
     // #given
     const fixture = await createLazyCodexFixture({ packageName: "lazycodex-ai", wrapperFileName: "lazycodex-ai" });
     const nodePath = Bun.which("node") ?? "node";
@@ -66,7 +66,7 @@ describe("lazycodex bin wrapper", () => {
     // #when
     const result = spawnSync(nodePath, [fixture.wrapperBin, "install", "--no-tui"], {
       encoding: "utf8",
-      env: createWrapperTestEnv(fixture),
+      env: createWrapperTestEnv(fixture, { BUN_BINARY: nodePath }),
     });
 
     // #then
@@ -79,7 +79,7 @@ describe("lazycodex bin wrapper", () => {
     ]);
   });
 
-  test("routes npm shim execution from the lazycodex package to the Codex installer", async () => {
+  test("routes npm shim execution from the lazycodex package to the bundled CLI", async () => {
     // #given
     const fixture = await createLazyCodexFixture({ wrapperFileName: "oh-my-opencode.js" });
     const nodePath = Bun.which("node") ?? "node";
@@ -87,7 +87,7 @@ describe("lazycodex bin wrapper", () => {
     // #when
     const result = spawnSync(nodePath, [fixture.wrapperBin, "install", "--no-tui"], {
       encoding: "utf8",
-      env: createWrapperTestEnv(fixture),
+      env: createWrapperTestEnv(fixture, { BUN_BINARY: nodePath }),
     });
 
     // #then
@@ -100,7 +100,68 @@ describe("lazycodex bin wrapper", () => {
     ]);
   });
 
-  test("routes lazycodex update to the Node installer before platform binary resolution", async () => {
+  test("runs the node CLI fallback when OMO_RUNTIME is node", async () => {
+    // #given
+    const fixture = await createLazyCodexFixture();
+    const nodePath = Bun.which("node") ?? "node";
+
+    // #when
+    const result = spawnSync(nodePath, [fixture.lazycodexBin, "install", "--no-tui"], {
+      encoding: "utf8",
+      env: createWrapperTestEnv(fixture, { OMO_RUNTIME: "node" }),
+    });
+
+    // #then
+    expect(result.status).toBe(23);
+    expect((await readFile(join(fixture.captureDir, "env"), "utf8")).trim()).toBe("lazycodex");
+    expect((await readFile(join(fixture.captureDir, "cli-kind"), "utf8")).trim()).toBe("node");
+    expect((await readFile(join(fixture.captureDir, "args"), "utf8")).trim().split("\n")).toEqual([
+      "install",
+      "--no-tui",
+    ]);
+  });
+
+  test("falls back to the node CLI when bun is missing", async () => {
+    // #given
+    const fixture = await createLazyCodexFixture();
+    const nodePath = Bun.which("node") ?? "node";
+
+    // #when
+    const result = spawnSync(nodePath, [fixture.lazycodexBin, "install", "--no-tui"], {
+      encoding: "utf8",
+      env: createWrapperTestEnv(fixture, { BUN_BINARY: join(fixture.root, "does-not-exist-bun") }),
+    });
+
+    // #then
+    expect(result.status).toBe(23);
+    expect((await readFile(join(fixture.captureDir, "cli-kind"), "utf8")).trim()).toBe("node");
+    expect((await readFile(join(fixture.captureDir, "args"), "utf8")).trim().split("\n")).toEqual([
+      "install",
+      "--no-tui",
+    ]);
+  });
+
+  test("fails without suggesting platform packages when no bundled CLI exists", async () => {
+    // #given
+    const fixture = await createLazyCodexFixture({ withoutBundledCli: true });
+    const nodePath = Bun.which("node") ?? "node";
+
+    // #when
+    const result = spawnSync(nodePath, [fixture.lazycodexBin, "--version"], {
+      encoding: "utf8",
+      env: createWrapperTestEnv(fixture, { BUN_BINARY: nodePath }),
+    });
+
+    // #then
+    expect(result.status).toBe(1);
+    const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
+    expect(output).toContain("packaged CLI not found");
+    expect(output).not.toContain("oh-my-opencode-darwin");
+    expect(output).not.toContain("oh-my-openagent-darwin");
+    expect(output).not.toContain("npm install oh-my-opencode");
+  });
+
+  test("routes lazycodex update to the Node installer before bundled CLI resolution", async () => {
     // #given
     const fixture = await createLazyCodexFixture();
     const nodePath = Bun.which("node") ?? "node";
@@ -124,7 +185,7 @@ describe("lazycodex bin wrapper", () => {
     ]);
   });
 
-  test("routes lazycodex uninstall to the Node installer before platform binary resolution", async () => {
+  test("routes lazycodex uninstall to the Node installer before bundled CLI resolution", async () => {
     // #given
     const fixture = await createLazyCodexFixture();
     const nodePath = Bun.which("node") ?? "node";
@@ -180,16 +241,16 @@ function createWrapperTestEnv(
   };
 }
 
-async function createLazyCodexFixture(options: { packageName?: string; wrapperFileName?: string } = {}) {
+async function createLazyCodexFixture(options: { packageName?: string; wrapperFileName?: string; withoutBundledCli?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), "lazycodex-bin-wrapper-"));
   testRoots.push(root);
 
   const binDir = join(root, "bin");
   const distCli = join(root, "dist", "cli", "index.js");
+  const distNodeCli = join(root, "dist", "cli-node", "index.js");
   const fakeBinDir = join(root, "fake-bin");
   const captureDir = join(root, "capture");
   await mkdir(binDir, { recursive: true });
-  await mkdir(dirname(distCli), { recursive: true });
   await mkdir(fakeBinDir, { recursive: true });
   await mkdir(captureDir, { recursive: true });
 
@@ -199,24 +260,12 @@ async function createLazyCodexFixture(options: { packageName?: string; wrapperFi
   if (wrapperFileName !== "lazycodex") {
     await symlink(wrapperFileName, join(binDir, "lazycodex"));
   }
-  await cp(fileURLToPath(new URL("./platform.js", import.meta.url)), join(binDir, "platform.js"));
   await writeFile(join(root, "package.json"), JSON.stringify({ name: options.packageName ?? "lazycodex", type: "module" }));
-  await writeFile(distCli, "#!/usr/bin/env bun\n");
+  if (!options.withoutBundledCli) {
+    await writeBundledCliFixture(distCli, "bun");
+    await writeBundledCliFixture(distNodeCli, "node");
+  }
   await writeNodeInstallerFixture(root);
-  await writePlatformPackages(root);
-
-  const fakeBun = join(fakeBinDir, "bun");
-  await writeFile(
-    fakeBun,
-    [
-      "#!/bin/sh",
-      "printf '%s\\n' \"$OMO_INVOCATION_NAME\" > \"$CAPTURE_DIR/env\"",
-      "printf '%s\\n' \"$@\" > \"$CAPTURE_DIR/args\"",
-      "exit 23",
-      "",
-    ].join("\n"),
-  );
-  await chmod(fakeBun, 0o755);
 
   return {
     bundledCli: distCli,
@@ -226,6 +275,25 @@ async function createLazyCodexFixture(options: { packageName?: string; wrapperFi
     root,
     wrapperBin,
   };
+}
+
+async function writeBundledCliFixture(cliPath: string, kind: "bun" | "node"): Promise<void> {
+  await mkdir(dirname(cliPath), { recursive: true });
+  await writeFile(
+    cliPath,
+    [
+      "#!/usr/bin/env node",
+      'import { writeFileSync } from "node:fs";',
+      `writeFileSync(\`\${process.env.CAPTURE_DIR}/cli-kind\`, \`${kind}\\n\`);`,
+      'writeFileSync(`${process.env.CAPTURE_DIR}/env`, `${process.env.OMO_INVOCATION_NAME}\\n`);',
+      'writeFileSync(`${process.env.CAPTURE_DIR}/wrapper-root`, `${process.env.OMO_WRAPPER_PACKAGE_ROOT}\\n`);',
+      'writeFileSync(`${process.env.CAPTURE_DIR}/exec-path`, `${process.execPath}\\n`);',
+      'writeFileSync(`${process.env.CAPTURE_DIR}/args`, `${process.argv.slice(2).join("\\n")}\\n`);',
+      "process.exit(23);",
+      "",
+    ].join("\n"),
+  );
+  await chmod(cliPath, 0o755);
 }
 
 async function writeNodeInstallerFixture(root: string): Promise<void> {
@@ -246,37 +314,4 @@ async function writeNodeInstallerFixture(root: string): Promise<void> {
 
 async function canonicalizePackageRootCapture(fixture: { readonly captureDir: string }): Promise<string> {
   return realpath((await readFile(join(fixture.captureDir, "wrapper-root"), "utf8")).trim());
-}
-
-async function writePlatformPackages(root: string): Promise<void> {
-  const packages = getPlatformPackageCandidates({
-    platform: process.platform,
-    arch: process.arch,
-    libcFamily: process.platform === "linux" ? "glibc" : undefined,
-    packageBaseName: "oh-my-openagent",
-  });
-  for (const packageName of packages) {
-    const binaryPath = join(root, "node_modules", packageName, "bin", "oh-my-opencode.js");
-    await mkdir(dirname(binaryPath), { recursive: true });
-    await writeFile(
-      binaryPath,
-      [
-        "#!/usr/bin/env node",
-        'import { writeFileSync } from "node:fs";',
-        'writeFileSync(`${process.env.CAPTURE_DIR}/env`, `${process.env.OMO_INVOCATION_NAME}\\n`);',
-        'writeFileSync(`${process.env.CAPTURE_DIR}/wrapper-root`, `${process.env.OMO_WRAPPER_PACKAGE_ROOT}\\n`);',
-        'writeFileSync(`${process.env.CAPTURE_DIR}/exec-path`, `${process.execPath}\\n`);',
-        'writeFileSync(`${process.env.CAPTURE_DIR}/args`, `${process.argv.slice(2).join("\\n")}\\n`);',
-        "process.exit(23);",
-        "",
-      ].join("\n"),
-    );
-    await chmod(binaryPath, 0o755);
-  }
-
-  if (process.platform === "linux") {
-    const detectLibcPath = join(root, "node_modules", "detect-libc", "index.js");
-    await mkdir(dirname(detectLibcPath), { recursive: true });
-    await writeFile(detectLibcPath, 'exports.familySync = () => "glibc";\n');
-  }
 }

@@ -60,20 +60,6 @@
         "puppeteer-core": "^25.11.0",
         "typescript": "^7.0.2",
       },
-      "optionalDependencies": {
-        "oh-my-opencode-darwin-arm64": "5.0.0-beta.90",
-        "oh-my-opencode-darwin-x64": "5.0.0-beta.90",
-        "oh-my-opencode-darwin-x64-baseline": "5.0.0-beta.90",
-        "oh-my-opencode-linux-arm64": "5.0.0-beta.90",
-        "oh-my-opencode-linux-arm64-musl": "5.0.0-beta.90",
-        "oh-my-opencode-linux-x64": "5.0.0-beta.90",
-        "oh-my-opencode-linux-x64-baseline": "5.0.0-beta.90",
-        "oh-my-opencode-linux-x64-musl": "5.0.0-beta.90",
-        "oh-my-opencode-linux-x64-musl-baseline": "5.0.0-beta.90",
-        "oh-my-opencode-windows-arm64": "5.0.0-beta.90",
-        "oh-my-opencode-windows-x64": "5.0.0-beta.90",
-        "oh-my-opencode-windows-x64-baseline": "5.0.0-beta.90",
-      },
     },
     "packages/agents-md-core": {
       "name": "@oh-my-opencode/agents-md-core",
@@ -1287,30 +1273,6 @@
     "object-assign": ["object-assign@4.1.1", "", {}, "sha512-rJgTQnkUnH1sFw8yT6VSU3zD3sWmu6sZhIseY8VX+GRu3P6F7Fu+JNDoXfklElbLJSnc3FUQHVe4cU5hj+BcUg=="],
 
     "object-inspect": ["object-inspect@1.13.4", "", {}, "sha512-W67iLl4J2EXEGTbfeHCffrjDfitvLANg0UlX3wFUUSTx92KXRFegMHUVgSqE+wvhAbi4WqjGg9czysTV2Epbew=="],
-
-    "oh-my-opencode-darwin-arm64": ["oh-my-opencode-darwin-arm64@5.0.0-beta.90", "", { "os": "darwin", "cpu": "arm64" }, "sha512-MfQg2P0M47VxFayPFaX8GNwZlnhXWBx56m6F16Ffe5h2Cvz/Qx6On86EJG3jzJBvEIDVzgpHAq34gKK0BW2IsA=="],
-
-    "oh-my-opencode-darwin-x64": ["oh-my-opencode-darwin-x64@5.0.0-beta.90", "", { "os": "darwin", "cpu": "x64" }, "sha512-R+xULKvltnNXnKF08utsqjlkhvYFL1JJa5D4Bgk50AqLBh2siNNVj/Jw1LTzUwRL6tHn680J+iDeOhDwS25mgw=="],
-
-    "oh-my-opencode-darwin-x64-baseline": ["oh-my-opencode-darwin-x64-baseline@5.0.0-beta.90", "", { "os": "darwin", "cpu": "x64" }, "sha512-tMqaj4pqM10op4EQYfk71h0zq/oQvpfJQDDJTHXGeoYpTpKE7c1RrvL99u6nmBS8UJXYuTWzhTbCnm3CJj2Muw=="],
-
-    "oh-my-opencode-linux-arm64": ["oh-my-opencode-linux-arm64@5.0.0-beta.90", "", { "os": "linux", "cpu": "arm64" }, "sha512-czGBvVRDptvz+Hvws/Kt+BDgm3ZPEi6rWL/SNA+0T6W1A7uMwiALHKynxl72+icf786LuJMrG89DjiE67ms+uA=="],
-
-    "oh-my-opencode-linux-arm64-musl": ["oh-my-opencode-linux-arm64-musl@5.0.0-beta.90", "", { "os": "linux", "cpu": "arm64" }, "sha512-4GuHjxkMlKpzJCW6WXLDiSub7qZes7bDsGHfMTQmIKThKKgXUXF2Ja/ld6UwzRkjsTRRMUuir24M3QSMcawY3w=="],
-
-    "oh-my-opencode-linux-x64": ["oh-my-opencode-linux-x64@5.0.0-beta.90", "", { "os": "linux", "cpu": "x64" }, "sha512-XTkh4XvJtTI0JGoiNXoKztSsqTZCymi7pyU+0tmbXV2jKVbdixKNTOKuWh9yOu2T7OmWbkqnxBUNjExy+asn2Q=="],
-
-    "oh-my-opencode-linux-x64-baseline": ["oh-my-opencode-linux-x64-baseline@5.0.0-beta.90", "", { "os": "linux", "cpu": "x64" }, "sha512-TScZjmjJVOaHF+43KMMOdzA2McGp2zLhhWaYsDb3VksJPN67wRsQ1gS86TE+cGzfX8b/LP8nzi8J4z8mBXH2fQ=="],
-
-    "oh-my-opencode-linux-x64-musl": ["oh-my-opencode-linux-x64-musl@5.0.0-beta.90", "", { "os": "linux", "cpu": "x64" }, "sha512-eWHOgUoliSFbiWsm1ssyDCHtwLgv33Wy7ECJMqcCQslCc2htkIyrk9oiAJOhsD/T0+Iv2a6MeRTXa0WrP9Y2Rw=="],
-
-    "oh-my-opencode-linux-x64-musl-baseline": ["oh-my-opencode-linux-x64-musl-baseline@5.0.0-beta.90", "", { "os": "linux", "cpu": "x64" }, "sha512-vmURtgBTV2dYBgZw8gNWnFWTiQutfDkVlgsRrenXxl/yKfBJxy9OfLBpoWg6GfkLbkKgRPMjuSV2JXO1IzrwuQ=="],
-
-    "oh-my-opencode-windows-arm64": ["oh-my-opencode-windows-arm64@5.0.0-beta.90", "", { "os": "win32", "cpu": "arm64" }, "sha512-0ss5hafoVCSbhmhe32/Vh/9Jn9NNonauVUdMbnlnXQhPr/QJEi/GCvu3g7aL6m84K0JEl2dB3shlAQ3u34zKlg=="],
-
-    "oh-my-opencode-windows-x64": ["oh-my-opencode-windows-x64@5.0.0-beta.90", "", { "os": "win32", "cpu": "x64" }, "sha512-c7sZX6o4epr8LzBsVdJdTJ8Fi3O1aC0XBSKOIQ911MkFQw0yILh7VYByWpAKuNDLwQXattnz4amcHyirSjRnCQ=="],
-
-    "oh-my-opencode-windows-x64-baseline": ["oh-my-opencode-windows-x64-baseline@5.0.0-beta.90", "", { "os": "win32", "cpu": "x64" }, "sha512-3WyY84UALvaVu+c8LvC/T4uOADTxZQjEyH5L8OtRzroGxqZBkorMIaZ2AZ0UXtgQb0DdGlY2eX4Q2wBg7wNh2A=="],
 
     "omowright": ["omowright@github:code-yeongyu/omowright#293ca50", { "dependencies": { "ws": "^8.18.3", "zod": "^4.1.5" }, "bin": { "omowright-cloak": "./bin/omowright-cloak.mjs" } }, "code-yeongyu-omowright-293ca50", "sha512-T3DUbm/PQIhHdKISDGDNavamumA7bcX1m5KTmkXw7xmUxC3NrXOF4C23neskJr5iwvtUX7heFIYEYN+Q3Aa6LQ=="],
 
