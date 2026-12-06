@@ -1,6 +1,7 @@
-# upstream-weekly-sync - semantic full-repo run prompt, Version: 1.6.0
+# upstream-weekly-sync - semantic full-repo run prompt, Version: 1.7.0
 
-> Version: 1.6.0 (2026-12-05) | canonical train: `main` (the fork's `main`, carrying the highest published `v2-*` release; never a pinned SHA)
+> Version: 1.7.0 (2026-12-06) | canonical train: `chore/fork-npm-publish` (the fork's principal branch, carrying the highest published `v2-*` release; never a pinned SHA)
+> Blob-SHA: 809b75b98dd68d94dd1dc4ca066f446ba3b535bf
 > | upstream: remote `upstream` = `code-yeongyu/oh-my-openagent` (added by 0 when missing), branch `dev` (fetch `upstream dev --tags`)
 > | fork remote: `fork` = `herjarsa/oh-my-openagent-v2` (added by 0 when missing); every push targets it
 > | fork: `herjarsa/oh-my-openagent-v2`, remote `fork`
@@ -18,6 +19,7 @@
 > v1.5.0 turns the gate into a FIX LOOP: BLOCKs are fixed, re-verified and re-reviewed (max 3 fix rounds per gate, then abort + owner flag). Sequence: DOUBLE PASS -> publish NEW version (5B) -> verify artifact -> re-confirm both -> promote THAT version to `latest`. Never publish/promote on a single PASS, never retag an immutable version.
 > v1.5.1 changes NOTHING normative: same rules as v1.5.0, version bumped because the scheduled task now holds a PINNED POINTER to this file (not a pasted copy). To change behavior, bump this version AND the pin. If invoked with a mismatched pin, ABORT with status `aborted-version-mismatch`.
 > v1.6.0 re-anchors the run to the live OpenCode 2 line: the canonical train `main`, the upstream remote's `dev` branch as the only upstream, runtime scope limited to the OpenCode plugin tree (inherited Senpi fixtures are not runtime), CI baselines observed live instead of hardcoded, gates produced BY the run under `.omo/gates/`, new 0C ANCHOR GUARDS (runbook pin, version floor, promote job) fail-closed, and the schedule-pin contract documented in section 7.
+> v1.7.0 re-anchors the run to the principal branch: the canonical train is `chore/fork-npm-publish`, the run fetches `origin/dev` alongside `upstream dev` and records it, the tracked marker carries `ecc_main_sha`/`ecc_version` so the ECC leg is idempotent, and a self-hash blob pin (`Blob-SHA`, asserted by 0C.1) joins the version pin. Retires `gates-spec.md`, `RETENTION.md`, `create-sync-pr.ps1`/`create-sync-pr.sh` (owner decision D4).
 
 Executable runbook starts below the line. When invoked via the schedule pointer, read THIS FILE from the worktree - do not rely on a pasted copy. Follow sections in order.
 Abort rules override everything: on abort, stop, record `marker.json` in the evidence dir with a `status` from the section 4 vocabulary, keep evidence, do NOT tag/publish/merge. Every abort path below writes that marker before stopping.
@@ -50,6 +52,13 @@ if ($LASTEXITCODE -ne 0) { throw "fetch upstream dev --tags failed - ABORT run (
 $shaNow = (git rev-parse upstream/dev).Trim()
 git rev-parse "${shaNow}^{commit}" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "upstream/dev does not resolve to a commit - ABORT run (aborted-fetch)" }
+
+git fetch origin dev --tags
+if ($LASTEXITCODE -ne 0) { throw "fetch origin dev --tags failed - ABORT run (aborted-fetch)" }
+
+$originDevSha = (git rev-parse origin/dev).Trim()
+git rev-parse "${originDevSha}^{commit}" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "origin/dev does not resolve to a commit - ABORT run (aborted-fetch)" }
 
 $runDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
 $evidenceDir = ".omo/evidence/${runDate}-upstream-weekly-sync"
@@ -88,7 +97,7 @@ if ($LASTEXITCODE -ne 0) {
 1. If the fetch fails for any reason (network, auth, non-zero exit): **ABORT the run**.
    Record marker `status: aborted-fetch`. The tracked marker is left untouched.
 2. The previous SHA comes from the tracked idempotency marker
-   `.github/upstream-sync/last-evaluated.json` on `main`, never from a dated evidence
+   `.github/upstream-sync/last-evaluated.json` on `chore/fork-npm-publish`, never from a dated evidence
    directory: a fresh worktree has no evidence history, but it always has the tracked file.
    Missing or unparsable marker: **ABORT** with `status: aborted-marker-missing` and land the
    seeded file first (see `README.md`). Never invent a previous SHA.
@@ -98,6 +107,10 @@ if ($LASTEXITCODE -ne 0) {
    record `status: aborted-regression`. A non-zero exit above 1 is also an abort: fail-closed.
 5. Record `$shaNow` in the new marker (`originDevSha`). Every later section references this
    SHA, never a moving ref.
+6. Fetch `origin/dev` (the fork's legacy `dev` ref) the same way and record `$originDevSha`
+   in the new marker as `forkDevSha`. It is observed for the legacy-ref audit, never merged
+   and never a merge base. A fetch or resolve failure ABORTS with `aborted-fetch`, exactly
+   like an upstream fetch failure.
 
 ## 0A) CI-REPAIR (binding - fix the red baseline FIRST)
 
@@ -192,7 +205,9 @@ tag, publish or promote.
 
 The scheduled task holds a pinned pointer (section 7). It supplies three values. Copy them from the
 invocation's `SYNC-PIN` line VERBATIM; do not substitute this file's header. No pin line means
-fail-closed, not "assume current".
+fail-closed, not "assume current". The file additionally carries a self-hash `Blob-SHA` header
+line (the blob pin); 0C.1 recomputes it from the file bytes minus that line and aborts on any
+disagreement, so an edited file that was not re-pinned cannot run.
 
 ```powershell
 # Replace the three placeholders with the values from the invocation's SYNC-PIN line.
@@ -200,27 +215,46 @@ $pinVersion = "<pin-version>"
 $pinBase    = "<pin-base>"
 $pinPath    = "<pin-path>"
 
-$expected = "1.6.0"
+$expected = "1.7.0"
 $runbookPath = ".github/upstream-sync/run-prompt.md"
 $m = Select-String -Path $runbookPath -Pattern '^> Version: ([0-9]+\.[0-9]+\.[0-9]+)' | Select-Object -First 1
 $headerVersion = if ($m) { $m.Matches[0].Groups[1].Value } else { "" }
 
 $pinOk = ($pinVersion -eq $expected) -and ($headerVersion -eq $expected) -and
-         ($pinBase -eq "main") -and ($pinPath -eq $runbookPath)
+         ($pinBase -eq "chore/fork-npm-publish") -and ($pinPath -eq $runbookPath)
 if (-not $pinOk) {
   $found = "pin=$pinVersion base=$pinBase path=$pinPath header=$headerVersion"
   Write-Json "$evidenceDir/marker.json" @{
     runDate = $runDate; originDevSha = $shaNow; status = "aborted-version-mismatch";
-    expected = "1.6.0"; found = $found
+    expected = "1.7.0"; found = $found
   }
   throw "ABORT aborted-version-mismatch ($found)"
+}
+
+$blobHeader = Select-String -Path $runbookPath -Pattern '^> Blob-SHA: ([0-9a-f]{40})' | Select-Object -First 1
+$blobExpected = if ($blobHeader) { $blobHeader.Matches[0].Groups[1].Value } else { "" }
+$rawBytes = [System.IO.File]::ReadAllBytes($runbookPath)
+$normalized = [System.Text.Encoding]::UTF8.GetString($rawBytes) -replace "`r`n", "`n"
+$stripped = (($normalized -split "`n" | Where-Object { $_ -notmatch '^> Blob-SHA:' }) -join "`n") + "`n"
+$blobTmp = [System.IO.Path]::GetTempFileName()
+[System.IO.File]::WriteAllText($blobTmp, $stripped, (New-Object System.Text.UTF8Encoding($false)))
+$blobActual = (git hash-object $blobTmp).Trim()
+Remove-Item $blobTmp -Force
+if ([string]::IsNullOrEmpty($blobExpected) -or ($blobActual -ne $blobExpected)) {
+  $blobFound = "blob expected=$blobExpected actual=$blobActual"
+  Write-Json "$evidenceDir/marker.json" @{
+    runDate = $runDate; originDevSha = $shaNow; status = "aborted-version-mismatch";
+    expected = "1.7.0"; found = $blobFound
+  }
+  throw "ABORT aborted-version-mismatch ($blobFound)"
 }
 ```
 
 The marker for this abort is exactly `{"status": "aborted-version-mismatch", "expected":
-"1.6.0", "found": "<actual>"}` (the run record also carries `runDate` and `originDevSha`).
+"1.7.0", "found": "<actual>"}` (the run record also carries `runDate` and `originDevSha`).
 A pointer pin and a file header that disagree means the schedule is running a procedure the
-file does not describe. Stopping is the only safe outcome.
+file does not describe. Stopping is the only safe outcome. A recomputed blob that disagrees
+with the `Blob-SHA` header aborts the same way: the file on disk is not the pinned procedure.
 
 ### 0C.2 Version anchor
 
@@ -317,20 +351,19 @@ if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($eccVersion)) {
 }
 "ECC SHA=$eccShaNow VERSION=$eccVersion"
 
-# Optional previous ECC SHA: newest local evidence marker, if any. A fresh worktree has none.
+# Previous ECC SHA comes from the tracked marker's ecc_main_sha: idempotent across worktrees.
+# Null means no ECC evaluation has been recorded yet: run the full four-root diff.
 $prevEccSha = $null
-Get-ChildItem ".omo/evidence" -Directory -Filter "*-upstream-weekly-sync" -ErrorAction SilentlyContinue |
-  Sort-Object Name -Descending | ForEach-Object {
-    $p = Join-Path $_.FullName "marker.json"
-    if (-not $prevEccSha -and (Test-Path $p)) { $prevEccSha = (Get-Content $p -Raw | ConvertFrom-Json).eccMainSha }
-  }
+try { $prevEccSha = (Get-Content $markerPath -Raw | ConvertFrom-Json).ecc_main_sha } catch { $prevEccSha = $null }
+if ([string]::IsNullOrWhiteSpace("$prevEccSha")) { $prevEccSha = $null }
 ```
 
 1. Compare `$eccShaNow` with `$prevEccSha` when one exists. Identical SHA: record the ECC leg
    as `status: success-empty` (still run the four-root diff, empty expected). Regressed SHA
    (not a descendant): **ABORT the ECC leg only**, record `eccStatus: aborted-regression`.
-   A fresh worktree has no previous ECC marker: record `eccPrevSha: null` and run the full
-   four-root diff (the ECC cap bounds the cost). Never guess a previous ECC SHA.
+   and leave the tracked marker UNTOUCHED (the ECC leg is idempotent: a leg abort never
+   advances `ecc_main_sha`). No recorded `ecc_main_sha` (null): record `eccPrevSha: null`
+   and run the full four-root diff (the ECC cap bounds the cost). Never guess a previous ECC SHA.
 2. Record `$eccShaNow`, `$eccVersion` and `$prevEccSha` in the new marker. Every ECC row
    references this SHA and version, never a moving ref.
 3. SCOPE (hard boundary, the anti-noise rule): `skills/`, `agents/`, `commands/`, `rules/` at
@@ -435,15 +468,17 @@ non-empty ECC diff (proves the ECC filter works - ECC ships weekly and most of i
 
 The SHA fields keep their original names for schema stability: `originDevSha` is the
 upstream `dev` commit the run diffs from (remote `upstream`), and `origin_dev_sha` in the
-tracked idempotency marker is the same value.
+tracked idempotency marker is the same value, while `ecc_main_sha`/`ecc_version` carry the
+ECC leg's recorded SHA and version (null until the first successful ECC evaluation).
 ```jsonc
 {
   "runDate": "<YYYY-MM-DD>",
   "originDevSha": "<$shaNow full SHA>",
+  "forkDevSha": "<$originDevSha full SHA (observed, never merged)>",
   "prevSha": "<previous tracked marker SHA or null>",
   "status": "success|success-empty|aborted-fetch|aborted-regression|aborted-marker-missing|aborted-version-mismatch|aborted-anchor-mismatch|aborted-workflow-mismatch|aborted-ci-unfixable",
   "anchor": {
-    "pin": "1.6.0",
+    "pin": "1.7.0",
     "localVersion": "<package.json version>",
     "registryFloor": "<max(latest, ecc-next)>",
     "promoteJob": true
@@ -456,7 +491,7 @@ tracked idempotency marker is the same value.
   "eccStatus": "success|success-empty|aborted-fetch|aborted-regression",
   "eccIntegrable": ["skills/<name>@<sha7>", "..."],
   "eccDescartada": ["skills/<name>@<sha7>", "..."],
-  "nextAction": "cherry-pick <sha7> onto main | port ECC <path>@<sha7> | none",
+  "nextAction": "cherry-pick <sha7> onto chore/fork-npm-publish | port ECC <path>@<sha7> | none",
   "publish": "ran <NEXT> under ecc-next, latest untouched | skipped (<reason>)",
   "promote": "ran <NEXT>, latest <prev> -> <NEXT> | skipped (<reason>)",
   "promoteGates": {"momus": true, "oracle": true},
@@ -465,7 +500,7 @@ tracked idempotency marker is the same value.
 }
 ```
 
-### Tracked idempotency marker (`.github/upstream-sync/last-evaluated.json` on `main`)
+### Tracked idempotency marker (`.github/upstream-sync/last-evaluated.json` on `chore/fork-npm-publish`)
 
 This is a SEPARATE tracked artifact, committed inside the sync change set, never in the
 evidence dir:
@@ -475,19 +510,23 @@ evidence dir:
   "last_evaluated_sha": "<$shaNow full SHA>",
   "evaluated_at_utc": "<ISO-8601 UTC, trailing Z>",
   "origin_dev_sha": "<$shaNow full SHA>",
+  "ecc_main_sha": "<$eccShaNow full SHA or null>",
+  "ecc_version": "<VERSION at eccMainSha, unknown, or null>",
   "discarded_shas": ["<sha7>", "..."],
   "note": "advanced by upstream-weekly-sync <runDate>"
 }
 ```
 
-Rules: advance it on `success` and `success-empty` only. Append newly discarded SHAs
-(dedupe, keep the existing order). Leave it UNTOUCHED on any abort. Never advance it before
-the classification tables and the gate verdicts exist for that SHA.
+Rules: advance it on `success` and `success-empty` only. On advance, write the run's
+`$eccShaNow`/`$eccVersion` into `ecc_main_sha`/`ecc_version` (null only when the ECC leg
+never produced a SHA). Append newly discarded SHAs (dedupe, keep the existing order).
+Leave it UNTOUCHED on any abort, including `aborted-regression` on either leg. Never
+advance it before the classification tables and the gate verdicts exist for that SHA.
 
 ## 5) GATES (blocking)
 
-1. **No merge/rebase.** Cherry-pick only, one SHA at a time onto the train worktree checked out from `main`. Never
-   `git merge upstream/dev`, never rebase `main`, never force-push the train.
+1. **No merge/rebase.** Cherry-pick only, one SHA at a time onto the train worktree checked out from `chore/fork-npm-publish`. Never
+   `git merge upstream/dev`, never rebase the principal, never force-push the train.
 2. **No forbidden commits.** Never commit `dist/`, `.codegraph/`, `graphify-out/`,
    `.omo/evidence/` or `.omo/gates/`. Evidence and gate verdicts stay local (`#8703`).
    Never `git add -f` an evidence file.
@@ -619,8 +658,8 @@ Strict order, no skipping, no reordering:
 
    ```powershell
    # The scheduled run works in an isolated worktree: push HEAD, not a stale local ref.
-   git push fork "HEAD:refs/heads/main"
-   if ($LASTEXITCODE -ne 0) { throw "ABORT publish (push HEAD:main failed)" }
+   git push fork "HEAD:refs/heads/chore/fork-npm-publish"
+   if ($LASTEXITCODE -ne 0) { throw "ABORT publish (push HEAD:chore/fork-npm-publish failed)" }
    git push fork "v2-$NEXT"
    if ($LASTEXITCODE -ne 0) { throw "ABORT publish (push tag failed)" }
    ```
@@ -655,7 +694,10 @@ FORBIDDEN in this chain: moving `latest` (5C only, owner-approved), `npm publish
 Runs AUTOMATICALLY in the same run as a FIX LOOP (max 3 fix rounds per gate; round 0 is the
 initial review). Goal: DOUBLE PASS -> publish the NEW version (5B) -> verify the artifact ->
 re-confirm both -> promote THAT created version to `latest`. BLOCKs are fixed, re-verified and
-re-reviewed, never skipped over and never forced through. Fail-closed throughout.
+re-reviewed, never skipped over and never forced through. Fail-closed throughout. Binding gate
+order: matrix -> published-artifact (P2) -> momus+oracle re-confirm (P3) -> promote dispatch
+(P4) -> dist-tag assert (P5). No step runs before the previous one passes in the SAME run; a
+re-confirm BLOCK restarts at a NEW version cycle, never at the dispatch.
 
 ### Loop (rounds 0..3)
 
@@ -709,7 +751,7 @@ P4. Dispatch the `promote` job in `.github/workflows/publish-fork.yml` with
     `version=<NEXT>`, `promote_tag=latest`, `promote_cleanup=false` (no cleanup):
 
     ```powershell
-    gh workflow run publish-fork.yml --ref main -f version=$NEXT -f promote_tag=latest -f promote_cleanup=false
+    gh workflow run publish-fork.yml --ref chore/fork-npm-publish -f version=$NEXT -f promote_tag=latest -f promote_cleanup=false
     if ($LASTEXITCODE -ne 0) { throw "ABORT promote (dispatch failed)" }
     Start-Sleep -Seconds 5
     $runId = (gh run list --workflow publish-fork.yml --limit 1 --json databaseId --jq '.[0].databaseId')
@@ -744,7 +786,7 @@ as promote authorization (different decision, different artifact).
 - [ ] `dist/index.js` and `dist/index.d.ts` exist; `assets/oh-my-opencode.schema.json` and
       `assets/omo.schema.json` are unchanged (`git diff --exit-code` EXIT 0).
 - [ ] Anchor guards passed: pin, version floor and promote job. `marker.json` carries the
-      `anchor` block with `pin: "1.6.0"`, the local version, the registry floor and
+      `anchor` block with `pin: "1.7.0"`, the local version, the registry floor and
       `promoteJob: true`.
 - [ ] `.omo/gates/momus-publish.json` and `.omo/gates/oracle-publish.json` exist with
       `verdict` as the strict boolean `true`, non-empty `reasons` and `inputs`; the validator
@@ -752,13 +794,15 @@ as promote authorization (different decision, different artifact).
 - [ ] Classification tables are in the evidence dir: at least 1 integrable or an explicit
       empty-range note, at least 1 descartada with a reason, and a docs-only descartada row
       whenever the range contains a docs-only commit.
-- [ ] `marker.json` has `originDevSha` = `$shaNow`, a `status` from the section 4 vocabulary, and the
-      ECC fields (`eccMainSha`, `eccVersion`, `eccPrevSha`, `eccStatus`).
+- [ ] `marker.json` has `originDevSha` = `$shaNow`, `forkDevSha` = `$originDevSha`, a `status`
+      from the section 4 vocabulary, and the ECC fields (`eccMainSha`, `eccVersion`, `eccPrevSha`, `eccStatus`).
+- [ ] The 0C.1 blob pin passes: the `> Blob-SHA:` header equals the recomputed self-hash, and a
+      deliberately mismatched pin or blob returns `aborted-version-mismatch`.
 - [ ] `git status --short` and `git diff --stat` show only intended tracked changes: no
       `dist/`, no `.codegraph/`, no `graphify-out/`, no `.omo/evidence/`, no `.omo/gates/`,
       and no hard-fork edits.
 - [ ] If the publish chain ran: the tracked `.github/upstream-sync/last-evaluated.json` on
-      `main` was advanced in the same change set, and the registry shows `ecc-next == <NEXT>`
+      `chore/fork-npm-publish` was advanced in the same change set, and the registry shows `ecc-next == <NEXT>`
       with `latest` untouched by this run. If it was skipped: the marker states the reason.
 - [ ] If the promote ran: the registry shows `latest == <NEXT>` and the unpinned resolve equals
       `<NEXT>`; BOTH `-promote` verdict files exist with strict `true`, `fixRounds` is
@@ -770,8 +814,8 @@ as promote authorization (different decision, different artifact).
 The scheduled task holds a pinned POINTER, not a copy of this procedure. The pin carries
 exactly three values:
 
-- `version`: the runbook version string, today `1.6.0`.
-- `base_branch`: `main`.
+- `version`: the runbook version string, today `1.7.0`.
+- `base_branch`: `chore/fork-npm-publish`.
 - `runbook_path`: `.github/upstream-sync/run-prompt.md`.
 
 The invocation delivers them on a single `SYNC-PIN` line, exactly
@@ -782,4 +826,7 @@ with `aborted-version-mismatch` on any disagreement, including a missing pin lin
 To change behavior, bump this file's header, the 0C.1 `expected` constant and the pin in the
 SAME change. A pin that names a version this file does not declare is a stale schedule, and a
 file that declares a version the pin does not name is an unapproved procedure. Neither may
-run.
+run. The blob pin re-pins in the SAME change: recompute it with the 0C.1 snippet (file bytes
+minus the `> Blob-SHA:` line, LF-normalized) and record the value in the header. An edited
+runbook whose blob was not re-pinned aborts before any fetch, classification, tag, publish
+or promote.
