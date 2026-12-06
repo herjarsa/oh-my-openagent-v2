@@ -8,7 +8,8 @@
 //
 // Requires an isolated environment: run it through `script/qa/ecc-qa/run.sh`,
 // which sources script/agent/qa-sandbox.sh first.
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
+import { randomBytes } from "node:crypto"
 import fs from "node:fs"
 import net from "node:net"
 import { tmpdir } from "node:os"
@@ -33,8 +34,9 @@ function parseArgs(argv) {
     else if (value === "--repo") parsed.repo = argv[++index]
     else if (value === "--out") parsed.out = argv[++index]
     else if (value === "--case") parsed.case = argv[++index]
+    else if (value === "--docker") parsed.docker = argv[++index]
     else if (value === "--help" || value === "-h") {
-      console.log("usage: probe.mjs [--repo <dir>] [--out <dir>] [--case <slug>] [--assert]")
+      console.log("usage: probe.mjs [--repo <dir>] [--out <dir>] [--case <slug>] [--assert] [--docker <image>]")
       process.exit(0)
     } else {
       throw new Error(`unknown argument: ${value}`)
@@ -72,7 +74,100 @@ function eccSkillSource(name) {
   return fs.existsSync(flat) ? fs.readFileSync(flat, "utf8") : null
 }
 
-function materializePlugin(root) {
+// Host API flavor. v1 (the pinned 1.17.7 QA image): bare paths (/session,
+// /agent), the `plugin:` config key, and the named shim export. v2 (a host
+// reporting 2.x, e.g. 2.2.5): /api/* paths, the `plugins:` key, and the
+// default shim export, because 2.2.5 answers SPA HTML on /agent and the named
+// export discards the V2 plugin shape. Detection comes from `opencode
+// --version` in the probe's own environment; --docker pins v1 because the
+// pinned QA image is definitionally the v1 host. Anything unparseable fails
+// closed instead of guessing.
+const HOST = { flavor: "v1", apiPrefix: "", version: "unknown", docker: null }
+let SERVER_PASSWORD = ""
+
+function api(path) {
+  return `${HOST.apiPrefix}${path}`
+}
+
+function authHeaders() {
+  return { authorization: `Basic ${Buffer.from(`opencode:${SERVER_PASSWORD}`).toString("base64")}` }
+}
+
+function detectHostVersion() {
+  let result
+  try {
+    result = spawnSync("opencode", ["--version"], { encoding: "utf8" })
+  } catch {
+    return null
+  }
+  const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`
+  const match = /(\d+)\.(\d+)\.(\d+)/.exec(output)
+  if (result.status !== 0 || match === null) return null
+  return { raw: match[0], major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) }
+}
+
+function resolveFlavor(dockerImage, version) {
+  if (dockerImage !== undefined && dockerImage !== null && dockerImage !== "") {
+    if (version.major >= 2) {
+      fail(`--docker ${dockerImage} pins the v1 path but the host reports ${version.raw}; refusing to mix them`)
+    }
+    return "v1"
+  }
+  return version.major >= 2 ? "v2" : "v1"
+}
+
+function newestSrcMtime() {
+  const root = join(REPO, "packages", "omo-opencode", "src")
+  let newest = 0
+  const stack = [root]
+  while (stack.length > 0) {
+    const current = stack.pop()
+    let entries
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true })
+    } catch {
+      entries = []
+    }
+    for (const entry of entries) {
+      const full = join(current, entry.name)
+      if (entry.isDirectory()) {
+        stack.push(full)
+        continue
+      }
+      let mtime = 0
+      try {
+        mtime = fs.statSync(full).mtimeMs
+      } catch {
+        mtime = 0
+      }
+      if (mtime > newest) newest = mtime
+    }
+  }
+  return newest
+}
+
+function assertFreshDist() {
+  for (const kind of ["ecc-agents", "ecc-skills", "ecc-commands", "ecc-rules"]) {
+    let count = 0
+    try {
+      count = fs.readdirSync(join(REPO, "dist", kind)).length
+    } catch {
+      count = 0
+    }
+    if (count === 0) fail(`dist/${kind} is empty or missing; run bun install && bun run build first`)
+  }
+  let distMtime = 0
+  try {
+    distMtime = fs.statSync(join(REPO, "dist", "index.js")).mtimeMs
+  } catch {
+    fail("dist/index.js is missing; run bun install && bun run build first")
+  }
+  if (distMtime < newestSrcMtime()) {
+    fail("dist is older than packages/omo-opencode/src; rebuild first with bunx bun@1.4.2 run build")
+  }
+}
+
+function materializePlugin(root, flavor) {
   const pluginDirectory = join(root, "plugin")
   fs.rmSync(pluginDirectory, { recursive: true, force: true })
   fs.mkdirSync(join(pluginDirectory, "node_modules"), { recursive: true })
@@ -85,7 +180,11 @@ function materializePlugin(root) {
     join(pluginDirectory, "package.json"),
     `${JSON.stringify({ name: "omo-ecc-qa-plugin", type: "module" })}\n`,
   )
-  fs.writeFileSync(join(pluginDirectory, "plugin.mjs"), 'export { omoPlugin } from "./index.js"\n')
+  // v2 hosts require the default export (which carries the V2 plugin shape);
+  // the named export discards it. v1 keeps the V1 shape it was QA'd on.
+  const shim =
+    flavor === "v2" ? 'export { default } from "./index.js"\n' : 'export { omoPlugin } from "./index.js"\n'
+  fs.writeFileSync(join(pluginDirectory, "plugin.mjs"), shim)
   return join(pluginDirectory, "plugin.mjs")
 }
 
@@ -99,12 +198,13 @@ function resolveConfigHome() {
   return process.env.OMO_ECC_CONFIG_HOME ?? process.env.XDG_CONFIG_HOME ?? fail("XDG_CONFIG_HOME unset")
 }
 
-function writeOpencodeConfig(pluginPath, fakePort) {
+function writeOpencodeConfig(pluginPath, fakePort, flavor) {
   const configDirectory = join(resolveConfigHome(), "opencode")
   fs.mkdirSync(configDirectory, { recursive: true })
+  // v1 reads the `plugin:` key; v2 reads the `plugins:` key.
   const config = {
     $schema: "https://opencode.ai/config.json",
-    plugin: [pluginPath],
+    [(flavor === "v2" ? "plugins" : "plugin")]: [pluginPath],
     model: "fake/fake-model",
     provider: {
       fake: {
@@ -167,7 +267,7 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
 async function getJson(url) {
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(15_000) })
+    const response = await fetch(url, { headers: { ...authHeaders() }, signal: AbortSignal.timeout(15_000) })
     if (!response.ok) return null
     return await response.json()
   } catch {
@@ -180,7 +280,7 @@ async function postJson(url, body) {
     const response = await fetch(url, {
       method: "POST",
       signal: AbortSignal.timeout(30_000),
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...authHeaders() },
       body: JSON.stringify(body ?? {}),
     })
     if (!response.ok) return { ok: false, status: response.status, body: await response.text() }
@@ -265,7 +365,8 @@ async function waitForServer(port, child, logPath, logOffset = 0, timeoutMs = RE
       listeningSeenAt = Date.now()
     }
     try {
-      const response = await fetch("http://127.0.0.1:" + port + "/agent", {
+      const response = await fetch(`http://127.0.0.1:${port}${api("/agent")}`, {
+        headers: { ...authHeaders() },
         signal: AbortSignal.timeout(POLL_TIMEOUT_MS),
       })
       lastStatus = response.status
@@ -427,12 +528,12 @@ function capturedRequests(directory) {
 }
 
 async function driveTurn(baseUrl, prompt, timeoutMs = 120_000) {
-  const session = await postJson(`${baseUrl}/session`, {})
-  const sessionId = session.body?.id
+  const session = await postJson(`${baseUrl}${api("/session")}`, {})
+  const sessionId = session.body?.id ?? session.body?.data?.id
   if (!session.ok || typeof sessionId !== "string") {
     return { ok: false, error: `session create failed (${session.status}): ${session.body}` }
   }
-  const sent = await postJson(`${baseUrl}/session/${sessionId}/message`, {
+  const sent = await postJson(`${baseUrl}${api(`/session/${sessionId}/message`)}`, {
     parts: [{ type: "text", text: prompt }],
   })
   if (!sent.ok) return { ok: false, error: `message failed (${sent.status}): ${sent.body}` }
@@ -440,7 +541,7 @@ async function driveTurn(baseUrl, prompt, timeoutMs = 120_000) {
   const deadline = Date.now() + timeoutMs
   let messages = []
   while (Date.now() < deadline) {
-    const current = await getJson(`${baseUrl}/session/${sessionId}/message`)
+    const current = await getJson(`${baseUrl}${api(`/session/${sessionId}/message`)}`)
     if (Array.isArray(current)) messages = current
     else if (Array.isArray(current?.data)) messages = current.data
     if (JSON.stringify(messages).includes("QA_TURN_COMPLETE")) {
@@ -500,7 +601,7 @@ async function runSubRun(variant, index, pluginPath, root) {
   let started = null
   for (let attempt = 1; attempt <= BIND_ATTEMPTS; attempt += 1) {
     ;[serverPort, fakePort] = await reservePorts(2)
-    writeOpencodeConfig(pluginPath, fakePort)
+    writeOpencodeConfig(pluginPath, fakePort, HOST.flavor)
     fs.appendFileSync(
       logPath,
       `--- bind attempt ${attempt} port=${serverPort} ---` + String.fromCharCode(10),
@@ -511,7 +612,11 @@ async function runSubRun(variant, index, pluginPath, root) {
       ["serve", "--hostname", "127.0.0.1", "--port", String(serverPort)],
       {
         cwd: caseDirectory,
-        env: { ...process.env, ...(typeof variant.resolveEnv === "function" ? variant.resolveEnv(caseDirectory) : {}) },
+        env: {
+          ...process.env,
+          OPENCODE_SERVER_PASSWORD: SERVER_PASSWORD,
+          ...(typeof variant.resolveEnv === "function" ? variant.resolveEnv(caseDirectory) : {}),
+        },
         stdio: ["ignore", "pipe", "pipe"],
       },
     )
@@ -549,7 +654,7 @@ async function runSubRun(variant, index, pluginPath, root) {
       case: variant.slug,
       label,
       ready: false,
-      error: "opencode serve did not answer /agent",
+      error: `opencode serve did not answer ${api("/agent")}`,
       logTail: started?.log ?? "",
       diagnostics: { ...(started?.diagnostics ?? {}), bindAttempts },
       facts: {},
@@ -713,7 +818,7 @@ async function runCase(spec, index, pluginPath, root) {
     bindAttempts: primary.bindAttempts,
   }
   if (!primary.ready) {
-    result.error = primary.error ?? "opencode serve did not answer /agent"
+    result.error = primary.error ?? `opencode serve did not answer ${api("/agent")}`
     result.logTail = primary.logTail ?? ""
     result.diagnostics = primary.diagnostics ?? {}
   }
@@ -999,9 +1104,28 @@ async function main() {
   for (const required of [join(REPO, "dist", "index.js"), join(REPO, "node_modules", "zod")]) {
     if (!fs.existsSync(required)) fail(`${required} is missing; run bun install && bun run build first`)
   }
+  // Fail closed before any case: the host version decides the API shape, and a
+  // stale or empty dist would report "the plugin never booted" instead of the
+  // real defect. Rebuild first with bunx bun@1.4.2 run build when this fires.
+  const hostVersion = detectHostVersion()
+  if (hostVersion === null) {
+    fail("opencode --version did not report a parseable version; refusing to guess the host API")
+  }
+  HOST.version = hostVersion.raw
+  HOST.docker = args.docker ?? null
+  HOST.flavor = resolveFlavor(args.docker, hostVersion)
+  HOST.apiPrefix = HOST.flavor === "v2" ? "/api" : ""
+  console.error(`[ecc-qa] host opencode ${HOST.version} -> ${HOST.flavor} paths (${api("/agent")})`)
+  if (process.env.OPENCODE_SERVER_PASSWORD === undefined || process.env.OPENCODE_SERVER_PASSWORD === "") {
+    SERVER_PASSWORD = `ecc-qa-${randomBytes(16).toString("hex")}`
+    process.env.OPENCODE_SERVER_PASSWORD = SERVER_PASSWORD
+  } else {
+    SERVER_PASSWORD = process.env.OPENCODE_SERVER_PASSWORD
+  }
+  assertFreshDist()
   fs.mkdirSync(OUT, { recursive: true })
   const sandboxRoot = fs.mkdtempSync(join(tmpdir(), "ecc-qa-"))
-  const pluginPath = materializePlugin(sandboxRoot)
+  const pluginPath = materializePlugin(sandboxRoot, HOST.flavor)
 
   const results = []
   const specs = args.case === undefined ? CASES : CASES.filter((spec) => spec.slug === args.case)
@@ -1016,6 +1140,7 @@ async function main() {
   const report = {
     generatedAt: new Date().toISOString(),
     repo: REPO,
+    host: { version: HOST.version, flavor: HOST.flavor, docker: HOST.docker, authEnforced: true },
     cases: results,
     total: results.length,
     subRuns: results.reduce((total, result) => total + result.variants.length, 0),

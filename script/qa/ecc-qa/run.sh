@@ -54,6 +54,32 @@ if [ ! -f "$REPO_ROOT/dist/index.js" ]; then
   exit 2
 fi
 
+# Fail closed on a stale or empty dist before any case: the probe asserts this
+# too, but rebuilding here (where bun exists) beats failing inside the matrix.
+dist_is_fresh() {
+  [ -f "$REPO_ROOT/dist/index.js" ] || return 1
+  for kind in ecc-agents ecc-skills ecc-commands ecc-rules; do
+    [ -n "$(ls -A "$REPO_ROOT/dist/$kind" 2>/dev/null)" ] || return 1
+  done
+  [ -z "$(find "$REPO_ROOT/packages/omo-opencode/src" -newer "$REPO_ROOT/dist/index.js" -print -quit 2>/dev/null)" ] || return 1
+  return 0
+}
+
+if ! dist_is_fresh; then
+  echo "[ecc-qa] dist is stale or empty; rebuilding with the pinned toolchain" >&2
+  (cd "$REPO_ROOT" && bunx bun@1.4.2 run build) || { echo "[ecc-qa] rebuild failed" >&2; exit 2; }
+  dist_is_fresh || { echo "[ecc-qa] dist is still stale after the rebuild; refusing to run" >&2; exit 2; }
+fi
+
+# Per-run Basic-auth password for `opencode serve`, enforced on both hosts and
+# sent by the probe. Only the fact that auth was enforced reaches the
+# evidence; never the secret. `-e NAME` (no value) forwards it into the
+# container without exposing the value in the process list.
+if [ -z "${OPENCODE_SERVER_PASSWORD:-}" ]; then
+  ECC_QA_PASSWORD="$(node -e 'console.log("ecc-qa-" + require("crypto").randomBytes(16).toString("hex"))')"
+  export OPENCODE_SERVER_PASSWORD="$ECC_QA_PASSWORD"
+fi
+
 # The session-isolation proof: the probe must leave the host database untouched.
 host_session_count() {
   command -v bun >/dev/null 2>&1 || { echo "unavailable"; return; }
@@ -106,8 +132,9 @@ if [ -n "$DOCKER_IMAGE" ]; then
     -v "$OUT_DIR:/qa-out" \
     -v "$CONFIG_ROOT:/qa-config" \
     -e OMO_ECC_CONFIG_HOME=/qa-config \
+    -e OPENCODE_SERVER_PASSWORD \
     "$DOCKER_IMAGE" \
-    bash -lc "cd $CONTAINER_REPO && set -a && . /qa-out/.qa-sandbox.sh >/dev/null && set +a && node script/qa/ecc-qa/probe.mjs --repo $CONTAINER_REPO --out /qa-out --assert${CASE_SLUG:+ --case $CASE_SLUG}"
+    bash -lc "cd $CONTAINER_REPO && set -a && . /qa-out/.qa-sandbox.sh >/dev/null && set +a && node script/qa/ecc-qa/probe.mjs --repo $CONTAINER_REPO --out /qa-out --assert --docker $DOCKER_IMAGE${CASE_SLUG:+ --case $CASE_SLUG}"
   status=$?
 else
   echo "[ecc-qa] running the matrix in a local sandbox"
