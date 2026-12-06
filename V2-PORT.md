@@ -105,3 +105,14 @@ cost if ignored).
 - Watchlist (backport on symptoms only, not proactively): `rpc-seam`
   session fixes, atlas retry-runaway guard, senpi runtime bumps, bun
   1.4.3 (repo tests pin 1.4.2; CI green).
+
+## Weekly sync pointer (no scope change)
+
+- Weekly automation: `.github/upstream-sync/run-prompt.md` (v1.0.0),
+  schedule `upstream-weekly-sync` Sat 04:17 UTC on canonical train
+  `scratch/merge-12 @ 0.5.5`. Strategy lives in `FORK-STRATEGY.md`
+  ("Sync semanal full-auto"); retention/rollback/caps in
+  `.github/upstream-sync/RETENTION.md`.
+- No phase or scope change from this pointer: base stays pinned at
+  `beta.90`, cherry-picks stay selective (never full merge), watchlist
+  above stays symptoms-only.
