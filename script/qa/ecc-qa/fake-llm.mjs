@@ -11,6 +11,7 @@ const OUT = process.env.FAKE_OUT ?? "/tmp/qa-ecc-llm"
 const SKILL_NAME = process.env.FAKE_SKILL_NAME ?? "verification-loop"
 const BASH_COMMAND = process.env.FAKE_BASH_CMD ?? "rm -rf /tmp/ecc-qa-probe"
 const MODE = process.env.FAKE_MODE ?? "scripted"
+const PLAN_FILE = process.env.FAKE_PLAN_FILE ?? ""
 const ROUTE_MARKER = /ECC_ROUTE intent=(\S+) skill=(\S+)/
 const NO_ROUTE_TEXT = "NO_ECC_ROUTE"
 
@@ -65,12 +66,39 @@ function bashToolDelta() {
 
 // Routed mode follows the plugin's own routing directive instead of a hardcoded
 // skill name. The marker format is owned by the plugin.
-function readRoute(messages, raw) {
-  const serialized = messages.length > 0 ? JSON.stringify(messages) : raw
+export function readRoute(messages, raw) {
+  // Only the newest message may satisfy the route: a directive left on an earlier
+  // turn is stale and must not drive this request.
+  const lastMessage = messages.length > 0 ? messages[messages.length - 1] : undefined
+  const serialized = lastMessage === undefined ? raw : JSON.stringify(lastMessage)
   const match = ROUTE_MARKER.exec(serialized)
   if (!match) return { found: false, intent: null, skill: null }
   return { found: true, intent: match[1], skill: match[2] }
 }
+
+// Plan mode replays a QA-authored script: one tool call per model turn until the
+// plan says the turn is done. The selector is pure so it is testable without a
+// listening server (FAKE_NO_LISTEN=1).
+export function selectPlanStep(plan, toolTurns) {
+  if (!plan || !Array.isArray(plan.steps)) return null
+  if (!Number.isInteger(toolTurns) || toolTurns < 0) return null
+  return plan.steps[toolTurns] ?? null
+}
+
+function loadPlan(filePath) {
+  if (filePath === "") return null
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"))
+    return Array.isArray(parsed?.steps) ? parsed : null
+  } catch (error) {
+    console.error(
+      `[fake-llm] cannot load plan ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
+    )
+    return null
+  }
+}
+
+const PLAN = MODE === "plan" ? loadPlan(PLAN_FILE) : null
 
 const stop = (reason) => ({
   ...chunk({}, reason),
@@ -101,6 +129,30 @@ const server = http.createServer(async (req, res) => {
 
   fs.mkdirSync(OUT, { recursive: true })
   fs.writeFileSync(`${OUT}/req-${id}.json`, raw)
+
+  if (MODE === "plan") {
+    if (PLAN === null) {
+      send(res, [textDelta("QA_PLAN_INVALID"), stop("stop")])
+      return
+    }
+    const step = selectPlanStep(PLAN, toolTurns)
+    if (step === null || step.kind === "complete") {
+      send(res, [textDelta("QA_TURN_COMPLETE"), stop("stop")])
+      return
+    }
+    if (step.kind === "text") {
+      send(res, [textDelta(typeof step.text === "string" ? step.text : ""), stop("stop")])
+      return
+    }
+    if (!hasTools) {
+      send(res, [textDelta("QA_NO_TOOLS"), stop("stop")])
+      return
+    }
+    const name = String(step.name ?? "")
+    const args = step.args && typeof step.args === "object" ? step.args : {}
+    send(res, [toolDelta(`call_${toolTurns}_${name}`, name, args), stop("tool_calls")])
+    return
+  }
 
   if (MODE === "routed") {
     const route = readRoute(messages, raw)
@@ -139,4 +191,6 @@ const server = http.createServer(async (req, res) => {
   send(res, [textDelta("QA_TURN_COMPLETE"), stop("stop")])
 })
 
-server.listen(PORT, "127.0.0.1", () => console.log(`fake-llm listening on ${PORT}`))
+if (process.env.FAKE_NO_LISTEN !== "1") {
+  server.listen(PORT, "127.0.0.1", () => console.log(`fake-llm listening on ${PORT}`))
+}

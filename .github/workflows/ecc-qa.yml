@@ -22,6 +22,18 @@ jobs:
   ecc-qa:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: "1"
+            cases: "skill-ecc guard-destructive"
+          - shard: "2"
+            cases: "guard-commit-quality guard-config-protection"
+          - shard: "3"
+            cases: "guard-doc-file-warning profiles-empty profile-unknown"
+          - shard: "4"
+            cases: "disabled-skills user-wins route-implement route-verify route-security offgate-would-route route-none"
     steps:
       - uses: actions/checkout@v7
 
@@ -55,37 +67,44 @@ jobs:
         shell: bash
         run: docker build -t omo-qa-1177 -f .devcontainer/ecc-qa.Dockerfile .
 
-      - name: Run the ECC profile matrix
+      - name: Run the ECC profile shard
         shell: bash
-        run: bun run qa:ecc -- --docker omo-qa-1177 --out "$RUNNER_TEMP/ecc-qa"
+        run: |
+          set -euo pipefail
+          echo "[ecc-qa] shard ${{ matrix.shard }} cases: ${{ matrix.cases }}"
+          for ecc_case in ${{ matrix.cases }}; do
+            bun run qa:ecc -- --docker omo-qa-1177 --out "$RUNNER_TEMP/ecc-qa/batch/$ecc_case" --case "$ecc_case"
+          done
 
       - name: Publish the ECC QA report
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: ecc-qa-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ecc-qa/
+          path: ${{ runner.temp }}/ecc-qa/batch/
           if-no-files-found: warn
           overwrite: false
 
-      - name: Summarize the ECC QA report
+      - name: Summarize the ECC QA shard
         if: always()
         shell: bash
         run: |
           set -euo pipefail
-          report="$RUNNER_TEMP/ecc-qa/ecc-qa.json"
-          if [ ! -f "$report" ]; then
-            echo "No \`ecc-qa.json\` was produced; the matrix did not reach the report." >> "$GITHUB_STEP_SUMMARY"
+          shopt -s nullglob
+          reports=("$RUNNER_TEMP/ecc-qa/batch/"*/ecc-qa.json)
+          if [ "${#reports[@]}" -eq 0 ]; then
+            echo "No case reports were produced in shard ${{ matrix.shard }}; the shard did not reach any case." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           {
-            echo "### ECC QA cases"
+            echo "### ECC QA cases (shard ${{ matrix.shard }})"
             echo
             echo "| Case | Result |"
             echo "| --- | --- |"
-            jq -r '.cases[] | "| `" + .case + "` | " + (if ([.checks[].ok] | all) then "PASS" else "FAIL" end) + " |"' "$report"
+            for report in "${reports[@]}"; do
+              jq -r '.cases[] | "| `" + .case + "` | " + (if ([.checks[].ok] | all) then "PASS" else "FAIL" end) + " |"' "$report"
+            done
             echo
-            jq -r '"Passed \(.passed) of \(.passed + .failed) cases."' "$report"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write job summary
@@ -95,8 +114,8 @@ jobs:
           JOB_SUMMARY_TITLE: ECC live QA
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Builds the plugin and runs the six live ECC profile cases against opencode 1.17.7 in the `omo-qa-1177` image.
-            - Publishes the `ecc-qa-${{ github.run_id }}-${{ github.run_attempt }}` artifact with `ecc-qa.json`, the per-case session messages and the server logs.
+            - Builds the plugin and runs one 14-case ECC shard (of 4) against opencode 1.17.7 in the `omo-qa-1177` image.
+            - Publishes per-case reports into the shared `ecc-qa-${{ github.run_id }}-${{ github.run_attempt }}` artifact (merged across shards; merge locally per README for one matrix report).
             - Fails when any case fails or when the sandbox changes the host session count.
-          JOB_SUMMARY_NEXT: Download the artifact, read `ecc-qa.json`, then the failing case's `*.messages.json` and `*.serve.log`.
+          JOB_SUMMARY_NEXT: Download the artifact, read the shard's `batch/<case>/ecc-qa.json`, then the failing case's `*.messages.json` and `*.serve.log`.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

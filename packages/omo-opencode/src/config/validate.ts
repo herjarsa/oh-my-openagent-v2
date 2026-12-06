@@ -1,7 +1,7 @@
 import { relative } from "node:path"
 
 import type { OmoConfigEnv } from "@oh-my-opencode/omo-config-core"
-import { ECC_PROFILES } from "@oh-my-opencode/skills-loader-core"
+import { ECC_PROFILES } from "@oh-my-opencode/skills-loader-core/opencode-skill-loader/loader"
 
 import { applyDisabledProviders } from "../shared/disabled-providers"
 import { log } from "../shared/logger"
@@ -202,6 +202,11 @@ function migrateRalphLoopConfig(config: OhMyOpenCodeConfig): OhMyOpenCodeConfig 
       enabled: existingGoal?.enabled ?? enabled ?? false,
       auto_start: existingGoal?.auto_start ?? false,
       default_max_iterations: existingGoal?.default_max_iterations ?? defaultMaxIterations ?? 100,
+      resume_on_start: existingGoal?.resume_on_start ?? true,
+      resume_window_minutes: existingGoal?.resume_window_minutes ?? 30,
+      require_completion_evidence: existingGoal?.require_completion_evidence ?? true,
+      inherit_to_children: existingGoal?.inherit_to_children ?? true,
+      max_stalls: existingGoal?.max_stalls ?? 3,
     },
   }
 }

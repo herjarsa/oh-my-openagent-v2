@@ -129,7 +129,48 @@ Generator/checker note: update this file with the audited component list, then r
 - Where-bundled: root production dependency.
 
 ### ECC (Everything Claude Code) content pack
-- License: MIT.
-- Copyright: affaan-m and contributors.
 - Upstream URL: https://github.com/affaan-m/ECC
-- Where-bundled: vendored build-time content under `packages/shared-skills/ecc-skills` (613 skills), `packages/shared-skills/ecc-agents` (70 agents), `packages/shared-skills/ecc-commands` (35 commands), and `packages/shared-skills/ecc-rules` (15 rules); behavior ports (commit-quality, config-protection, doc-warning, destructive-bash) reimplement the upstream hook specs natively.
+- Pack license: MIT, from the upstream `LICENSE` (Copyright (c) 2026 Affaan Mustafa). This is the license of the pack as a whole, and of every skill that does not declare its own.
+- Copyright: affaan-m and contributors.
+- Our license: this package ships under `SUL-1.0`, which does not relicense any vendored ECC content. The pack keeps its own terms.
+- Where-bundled: vendored build-time content under `packages/shared-skills/ecc-skills` (311 skills, 613 files), `packages/shared-skills/ecc-agents` (70 agents), `packages/shared-skills/ecc-commands` (35 commands), and `packages/shared-skills/ecc-rules` (15 rule files); behavior ports (commit-quality, config-protection, doc-warning, destructive-bash) reimplement the upstream hook specs natively.
+
+#### ECC license inventory (311 skills)
+
+19 of the 311 `SKILL.md` files declare a `license:` frontmatter field. The other 292 declare none and take the upstream MIT above.
+
+| License | Count | Skills |
+| --- | --- | --- |
+| MIT (declared) | 10 | `agent-eval`, `benchmark`, `benchmark-methodology`, `benchmark-optimization-loop`, `data-throughput-accelerator`, `latency-critical-systems`, `mle-workflow`, `parallel-execution-optimizer`, `recursive-decision-ledger`, `verification-loop` |
+| Apache-2.0 | 8 | `carrier-relationship-management`, `customs-trade-compliance`, `energy-procurement`, `inventory-demand-planning`, `logistics-exception-management`, `production-scheduling`, `quality-nonconformance`, `returns-reverse-logistics` |
+| CC-BY-SA-4.0 | 1 | `osint-investigation` |
+| MIT (inherited from the pack) | 292 | every other skill |
+
+Every declared sub-license, by path. Each entry is the `license:` field of that skill's `SKILL.md`:
+
+- `packages/shared-skills/ecc-skills/carrier-relationship-management/SKILL.md`: Apache-2.0
+- `packages/shared-skills/ecc-skills/customs-trade-compliance/SKILL.md`: Apache-2.0
+- `packages/shared-skills/ecc-skills/energy-procurement/SKILL.md`: Apache-2.0
+- `packages/shared-skills/ecc-skills/inventory-demand-planning/SKILL.md`: Apache-2.0
+- `packages/shared-skills/ecc-skills/logistics-exception-management/SKILL.md`: Apache-2.0
+- `packages/shared-skills/ecc-skills/production-scheduling/SKILL.md`: Apache-2.0
+- `packages/shared-skills/ecc-skills/quality-nonconformance/SKILL.md`: Apache-2.0
+- `packages/shared-skills/ecc-skills/returns-reverse-logistics/SKILL.md`: Apache-2.0
+- `packages/shared-skills/ecc-skills/osint-investigation/SKILL.md`: CC-BY-SA-4.0
+- `packages/shared-skills/ecc-skills/osint-investigation/LICENSE.txt`: CC-BY-SA-4.0 (the full license text)
+- `packages/shared-skills/ecc-skills/agent-eval/SKILL.md`: MIT
+- `packages/shared-skills/ecc-skills/benchmark/SKILL.md`: MIT
+- `packages/shared-skills/ecc-skills/benchmark-methodology/SKILL.md`: MIT
+- `packages/shared-skills/ecc-skills/benchmark-optimization-loop/SKILL.md`: MIT
+- `packages/shared-skills/ecc-skills/data-throughput-accelerator/SKILL.md`: MIT
+- `packages/shared-skills/ecc-skills/latency-critical-systems/SKILL.md`: MIT
+- `packages/shared-skills/ecc-skills/mle-workflow/SKILL.md`: MIT
+- `packages/shared-skills/ecc-skills/parallel-execution-optimizer/SKILL.md`: MIT
+- `packages/shared-skills/ecc-skills/recursive-decision-ledger/SKILL.md`: MIT
+- `packages/shared-skills/ecc-skills/verification-loop/SKILL.md`: MIT
+- `packages/shared-skills/ecc-skills/taste-application/scripts/LICENSE`: MIT (Copyright (c) 2026 Affaan Mustafa), covering that script directory.
+
+- The eight Apache-2.0 skills declare the SPDX id in `SKILL.md` frontmatter only. No `LICENSE` or `NOTICE` file is vendored in their directories, so the Apache-2.0 text itself is not reproduced in this repository.
+- `osint-investigation` is the only skill shipping its own license text, at `packages/shared-skills/ecc-skills/osint-investigation/LICENSE.txt` (Creative Commons Attribution-ShareAlike 4.0 International). The share-alike term attaches to that skill's content, not to the rest of the pack.
+- `packages/shared-skills/ecc-skills/taste-application/scripts/LICENSE` is an MIT license (Copyright (c) 2026 Affaan Mustafa) covering that script directory.
+- `scripts/check-third-party-notices.mjs` requires one heading per root production dependency and one per bundled runtime component. It does not read this inventory, so keep the table in sync by hand whenever the vendored pack is refreshed.

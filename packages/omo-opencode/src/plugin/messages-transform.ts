@@ -1,4 +1,4 @@
-﻿import { isRecord } from "@oh-my-opencode/utils"
+import { isRecord } from "@oh-my-opencode/utils"
 import type { Message, Part } from "@opencode-ai/sdk"
 
 import { log } from "../shared/logger"
@@ -44,12 +44,24 @@ type MessagesTransformHookEntry = {
   readonly key: MessagesTransformHookKey
   readonly name: string
   readonly fatal?: boolean
+  readonly deferWhenModeDirective?: boolean
 }
 type UserMessageInfo = Extract<Message, { role: "user" }>
 type ModelIdentifier = {
   providerID: string
   modelID: string
 }
+
+// A mode directive already tells the model what to do this turn. The ECC skill
+// route runs last so it can observe a reminder injected in the same pass, and it
+// stands down whenever one of these banners owns the turn (single mandate).
+const MODE_DIRECTIVE_PART_ID_PREFIXES = ["prt_category_skill_reminder_"] as const
+const MODE_DIRECTIVE_TEXT_MARKERS = [
+  "<ultrawork-mode>",
+  "<hyperplan-mode>",
+  "<hyperplan-ultrawork-mode>",
+  "[team-mode]",
+] as const
 
 const MESSAGES_TRANSFORM_HOOKS = [
   {
@@ -58,12 +70,12 @@ const MESSAGES_TRANSFORM_HOOKS = [
     fatal: true,
   },
   { key: "contextInjectorMessagesTransform", name: "contextInjectorMessagesTransform" },
-  { key: "eccIntentRouter", name: "eccIntentRouter" },
   { key: "teamModeStatusInjector", name: "teamModeStatusInjector" },
   { key: "teamMailboxInjector", name: "teamMailboxInjector" },
   { key: "toolPairValidator", name: "toolPairValidator" },
   { key: "monitorStatusInjector", name: "monitorStatusInjector" },
   { key: "categorySkillReminder", name: "categorySkillReminder" },
+  { key: "eccIntentRouter", name: "eccIntentRouter", deferWhenModeDirective: true },
 ] satisfies readonly MessagesTransformHookEntry[]
 
 function getSessionID(message: MessageWithParts): string | undefined {
@@ -90,6 +102,23 @@ function findLastUserTurn(messages: MessageWithParts[]): MessageWithParts | unde
   }
 
   return undefined
+}
+
+function isModeDirectivePart(part: Part): boolean {
+  if (
+    typeof part.id === "string" &&
+    MODE_DIRECTIVE_PART_ID_PREFIXES.some((prefix) => part.id.startsWith(prefix))
+  ) {
+    return true
+  }
+  if (part.type !== "text") return false
+  const text = part.text
+  return MODE_DIRECTIVE_TEXT_MARKERS.some((marker) => text.includes(marker))
+}
+
+function hasModeDirective(messages: MessageWithParts[]): boolean {
+  const lastUserTurn = findLastUserTurn(messages)
+  return lastUserTurn?.parts.some(isModeDirectivePart) === true
 }
 
 
@@ -250,6 +279,12 @@ export function createMessagesTransformHandler(args: {
 }): (input: Record<string, never>, output: MessagesTransformOutput) => Promise<void> {
   return async (input, output): Promise<void> => {
     for (const hook of MESSAGES_TRANSFORM_HOOKS) {
+      if (hook.deferWhenModeDirective && hasModeDirective(output.messages)) {
+        log("[messages-transform] single-mandate arbitration: mode directive owns this turn", {
+          hook: hook.name,
+        })
+        continue
+      }
       const handler =
         args.hooks[hook.key]?.["experimental.chat.messages.transform"]
       if (hook.fatal) {

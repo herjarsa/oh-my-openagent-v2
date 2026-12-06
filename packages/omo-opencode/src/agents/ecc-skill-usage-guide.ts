@@ -1,11 +1,11 @@
-import { ECC_PROFILES, resolveEccProfiles } from "@oh-my-opencode/skills-loader-core"
+import { ECC_PROFILES, resolveEccProfiles } from "@oh-my-opencode/skills-loader-core/opencode-skill-loader/loader"
 import type { AvailableSkill } from "./dynamic-agent-prompt-types"
 
 /**
- * ECC agent notes (Momus, Oracle, Prometheus, Sisyphus-Junior) are static
- * text, so they may only render when the configured ECC profiles name at
- * least one loadable profile. `[]` disables ECC entirely, and an unknown
- * profile name contributes no skills, so both must hide the notes.
+ * ECC agent notes (Momus, Oracle, Prometheus, Sisyphus-Junior) are static text,
+ * so they may only render when the configured ECC profiles name at least one
+ * loadable profile. `[]` disables ECC entirely, and an unknown profile name
+ * contributes no skills, so both must hide the notes.
  */
 export function hasEccProfiles(
   eccProfiles?: readonly string[],
@@ -60,15 +60,44 @@ export const ECC_SKILL_TRIGGERS: Readonly<Record<string, string>> = {
   "agentic-engineering": "Eval-first execution, decomposition and cost-aware model routing.",
 }
 
-export function buildEccSkillUsageGuide(availableSkills: AvailableSkill[], allowedSkills?: readonly string[]): string {
-  const allowedSet = allowedSkills ? new Set(allowedSkills) : null
-  const eccSkills = availableSkills.filter((skill) => skill.ecc === true && (!allowedSet || allowedSet.has(skill.name)))
+/**
+ * Row order comes from the loaded core profile, not from the trigger table, so
+ * the guide cannot drift from what `discoverEccSkills` actually loads. The
+ * catalog test still pins the two lists to each other.
+ *
+ * Note the deliberate split: the intent router routes 16 of these 37 names, the
+ * remaining 21 are guide-only and reachable through the `skill` tool by name.
+ */
+const ECC_CORE_ORDER: readonly string[] = ECC_PROFILES.core ?? []
+
+const GUIDE_HEADER =
+  "### ECC Skill Usage (PROACTIVE - use, don't just list)\n\n" +
+  "The following Everything Claude Code (ECC) skills are available. **Invoke them proactively** at the matching moment rather than waiting to be asked - they encode battle-tested workflows:\n\n"
+
+const GUIDE_FOOTER =
+  "\n\n> These are capabilities, not suggestions. When a trigger matches, load the skill via the `skill` tool and follow it. ECC rules (common + typescript) are also auto-injected into context when reading/editing files."
+
+/**
+ * `allowedSkills` is the caller's narrowing and is required on purpose: an agent
+ * prompt that names no skills must render no rows, so omitting the list can
+ * never expand a small prompt into the whole 37-row table.
+ */
+export function buildEccSkillUsageGuide(
+  availableSkills: AvailableSkill[],
+  allowedSkills: readonly string[],
+): string {
+  const allowedSet = new Set(allowedSkills ?? [])
+  const eccSkills = availableSkills.filter(
+    (skill) => skill.ecc === true && allowedSet.has(skill.name),
+  )
   if (eccSkills.length === 0) return ""
 
   const availableNames = new Set(eccSkills.map((skill) => skill.name))
   const rows: string[] = []
-  for (const [name, trigger] of Object.entries(ECC_SKILL_TRIGGERS)) {
-    if (availableNames.has(name)) {
+  for (const name of ECC_CORE_ORDER) {
+    if (!availableNames.has(name)) continue
+    const trigger = ECC_SKILL_TRIGGERS[name]
+    if (trigger !== undefined) {
       rows.push("- `" + name + "` - " + trigger)
     }
   }
@@ -79,5 +108,5 @@ export function buildEccSkillUsageGuide(availableSkills: AvailableSkill[], allow
     }
   }
 
-  return "### ECC Skill Usage (PROACTIVE - use, don't just list)\n\nThe following Everything Claude Code (ECC) skills are available. **Invoke them proactively** at the matching moment rather than waiting to be asked - they encode battle-tested workflows:\n\n" + rows.join("\n") + "\n\n> These are capabilities, not suggestions. When a trigger matches, load the skill via the `skill` tool and follow it. ECC rules (common + typescript) are also auto-injected into context when reading/editing files."
+  return GUIDE_HEADER + rows.join("\n") + GUIDE_FOOTER
 }

@@ -1,5 +1,6 @@
-﻿import type { Message, Part } from "@opencode-ai/sdk"
+import type { Message, Part } from "@opencode-ai/sdk"
 import { getSessionAgent, subagentSessions } from "../../features/claude-code-session-state"
+import { generatePartId } from "../../features/hook-message-injector/id-generation"
 import {
   isRealUserMessage,
   isRealUserTextPart,
@@ -9,10 +10,33 @@ import {
 import { isSystemDirective } from "../../shared/system-directive"
 import { isNonOmoAgent } from "../keyword-detector/constants"
 import { extractPromptText, looksLikeSlashCommand } from "../keyword-detector/detector"
-import { formatEccRouteDirective } from "./directive"
+import { ECC_ROUTE_MARKER, formatEccRouteDirective } from "./directive"
 import { routeEccIntent } from "./router"
 
 type MessageWithParts = { info: Message; parts: Part[] }
+
+const ECC_ROUTE_PART_ID_PREFIX = "prt_ecc_route_"
+
+/**
+ * The route part is identified by what it says, not by a hand-rolled id: the
+ * marker is the durable signal, and the id comes from the shared generator so
+ * every synthetic part in the transcript shares one id shape. The legacy
+ * prefix stays recognised so a marker injected before this change is still
+ * cleaned up instead of accumulating.
+ */
+function isEccRoutePart(part: Part): boolean {
+  if (typeof part.id === "string" && part.id.startsWith(ECC_ROUTE_PART_ID_PREFIX)) return true
+  if (part.type !== "text") return false
+  return part.synthetic === true && part.text.includes(ECC_ROUTE_MARKER)
+}
+
+function stripStaleRouteParts(messages: MessageWithParts[]): void {
+  for (const message of messages) {
+    const kept = message.parts.filter((part) => !isEccRoutePart(part))
+    if (kept.length === message.parts.length) continue
+    message.parts.splice(0, message.parts.length, ...kept)
+  }
+}
 
 function findLastUserMessage(messages: MessageWithParts[]): MessageWithParts | undefined {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -40,6 +64,10 @@ export function createEccIntentRouterHook(args: { allowedSkills: ReadonlySet<str
 
   return {
     "experimental.chat.messages.transform": async (_input, output): Promise<void> => {
+      // The directive is a per-turn mandate, so a marker left on an earlier turn by a
+      // previous pass must not survive into this request.
+      stripStaleRouteParts(output.messages)
+
       const lastUserMessage = findLastUserMessage(output.messages)
       if (!lastUserMessage) return
       if (!isRealUserMessage(lastUserMessage)) return
@@ -63,14 +91,13 @@ export function createEccIntentRouterHook(args: { allowedSkills: ReadonlySet<str
       const messageID = lastUserMessage.info.id
       if (typeof messageID !== "string" || messageID.length === 0) return
 
-      const partID = `prt_ecc_route_${messageID}`
       const directiveText = formatEccRouteDirective(route)
-      const existing = lastUserMessage.parts.find((part) => part.id === partID)
+      const existing = lastUserMessage.parts.find(isEccRoutePart)
       if (existing && existing.type === "text") {
         existing.text = directiveText
-      } else if (!existing) {
+      } else {
         lastUserMessage.parts.push({
-          id: partID,
+          id: generatePartId(),
           sessionID,
           messageID,
           type: "text",

@@ -18,9 +18,18 @@ function looksLikeFilePath(path: string): boolean {
 	return /\.[a-zA-Z0-9]+$/.test(lastSegment)
 }
 
-export function resolveSkillPathReferences(content: string, basePath: string): string {
-	const normalizedBase = basePath.replace(/[\\/]$/, "")
-	return content.replace(
+const FENCED_CODE_BLOCK = /(```[\s\S]*?```)/g
+
+function isFencedCodeBlock(segment: string): boolean {
+	return segment.startsWith("```")
+}
+
+// A reference inside a fenced code block is sample code, not a path to
+// materialize. Rewriting `@solana/web3.js` in a TypeScript snippet turned the
+// import specifier into an absolute path, so the served skill body stopped
+// matching its source.
+function resolveSegmentReferences(segment: string, normalizedBase: string): string {
+	return segment.replace(
 		/(?<![a-zA-Z0-9="\(])@([a-zA-Z0-9_-]+\/[a-zA-Z0-9_.\-\/]*)/g,
 		(match, relativePath: string) => {
 			if (!looksLikeFilePath(relativePath)) return match
@@ -59,4 +68,14 @@ export function resolveSkillPathReferences(content: string, basePath: string): s
 				: displayPath
 		}
 	)
+}
+
+export function resolveSkillPathReferences(content: string, basePath: string): string {
+	const normalizedBase = basePath.replace(/[\\/]$/, "")
+	const segments = content.split(FENCED_CODE_BLOCK)
+	return segments
+		.map((segment) =>
+			isFencedCodeBlock(segment) ? segment : resolveSegmentReferences(segment, normalizedBase)
+		)
+		.join("")
 }

@@ -9145,7 +9145,7 @@
           "type": "boolean"
         },
         "auto_start": {
-          "default": false,
+          "default": true,
           "type": "boolean"
         },
         "default_max_iterations": {
@@ -9153,12 +9153,41 @@
           "type": "number",
           "minimum": 1,
           "maximum": 1000
+        },
+        "resume_on_start": {
+          "default": true,
+          "type": "boolean"
+        },
+        "resume_window_minutes": {
+          "default": 30,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10080
+        },
+        "require_completion_evidence": {
+          "default": true,
+          "type": "boolean"
+        },
+        "inherit_to_children": {
+          "default": true,
+          "type": "boolean"
+        },
+        "max_stalls": {
+          "default": 3,
+          "type": "number",
+          "minimum": 1,
+          "maximum": 10
         }
       },
       "required": [
         "enabled",
         "auto_start",
-        "default_max_iterations"
+        "default_max_iterations",
+        "resume_on_start",
+        "resume_window_minutes",
+        "require_completion_evidence",
+        "inherit_to_children",
+        "max_stalls"
       ],
       "additionalProperties": false
     },
@@ -9254,6 +9283,30 @@
         "messageStalenessTimeoutMs": {
           "type": "number",
           "minimum": 60000
+        },
+        "resultPersistence": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "root": {
+              "type": "string"
+            },
+            "retentionMs": {
+              "type": "number",
+              "minimum": 3600000
+            },
+            "completedSessionRetentionMs": {
+              "type": "number",
+              "minimum": 60000
+            },
+            "maxTranscriptBytes": {
+              "type": "number",
+              "minimum": 1048576
+            }
+          },
+          "additionalProperties": false
         },
         "taskTtlMs": {
           "type": "number",

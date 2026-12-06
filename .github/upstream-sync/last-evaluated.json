@@ -1,1 +1,9 @@
-{"discarded_shas":[],"evaluated_at_utc":"2026-11-15T09:00:59Z","last_evaluated_sha":"d0e350c3f51ae8a29abb4292455168bd04a97dab","note":"Seed marker for upstream-weekly-sync collector (GAP-8). last_evaluated_sha = origin/dev HEAD at creation time. Collector diffs origin/dev against last_evaluated_sha, classifies new commits into integrable/discarded, appends discarded SHAs to discarded_shas, advances last_evaluated_sha to the new origin/dev HEAD, and commits the updated marker inside the sync PR so the state persists across fresh worktrees. A consecutive run with no new commits must produce zero duplicates.","origin_dev_sha":"d0e350c3f51ae8a29abb4292455168bd04a97dab"}
+{
+  "last_evaluated_sha": "1a3f88cfe69b682de2ed1418f503605b2649bf4f",
+  "evaluated_at_utc": "2026-12-05T00:00:00Z",
+  "origin_dev_sha": "1a3f88cfe69b682de2ed1418f503605b2649bf4f",
+  "ecc_main_sha": null,
+  "ecc_version": null,
+  "discarded_shas": [],
+  "note": "Seed for the 1.7.0 runbook (re-anchored to chore/fork-npm-publish; adds ecc_main_sha/ecc_version, null until the first successful ECC evaluation). The v2-0.5.8 tree already carries this upstream snapshot (origin/dev HEAD observed 2026-11-28, merge of upstream PR 15379), so the first run diffs forward from here instead of re-proposing it."
+}

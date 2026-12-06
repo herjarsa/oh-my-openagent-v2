@@ -37,10 +37,18 @@ function createUserTurn(
   }
 }
 
+function isRoutePart(part: Part): boolean {
+  if (part.type !== "text") return false
+  if (part.id.startsWith("prt_ecc_route_")) return true
+  return part.synthetic === true && part.text.includes(ECC_ROUTE_MARKER)
+}
+
 function routeParts(messages: MessageWithParts[]): Part[] {
-  return messages.flatMap((message) => message.parts).filter(
-    (part) => part.type === "text" && part.id.startsWith("prt_ecc_route_"),
-  )
+  return messages.flatMap((message) => message.parts).filter(isRoutePart)
+}
+
+function routePartsIn(message: MessageWithParts): Part[] {
+  return message.parts.filter(isRoutePart)
 }
 
 async function transformMessages(
@@ -143,9 +151,91 @@ describe("ecc-intent-router hook", () => {
     await transformMessages(hook, messages)
     await transformMessages(hook, messages)
 
-    // then
+    // then exactly one part survives the second pass, and its id comes from the shared generator
     const routed = routeParts(messages)
     expect(routed).toHaveLength(1)
-    expect(routed[0]?.id).toBe("prt_ecc_route_msg_idem")
+    expect(routed[0]?.id).toMatch(/^prt_[0-9a-f]{8}_[0-9]{6}$/)
+    expect(routed[0]?.id.startsWith("prt_ecc_route_")).toBe(false)
+  })
+
+  test("#given two routed turns #when each pass runs #then every part id is a distinct generator id", async () => {
+    // given
+    const hook = createEccIntentRouterHook({ allowedSkills: new Set(["tdd-workflow"]) })
+    const messages: MessageWithParts[] = [
+      createUserTurn("fresh-id-session", "implement a rate limiter for the API", { id: "msg_a" }),
+    ]
+
+    // when
+    await transformMessages(hook, messages)
+    const firstId = routeParts(messages)[0]?.id
+    messages.push(
+      createUserTurn("fresh-id-session", "implement a retry helper for the queue", { id: "msg_b" }),
+    )
+    await transformMessages(hook, messages)
+
+    // then the id no longer encodes the message id, and no two turns share one
+    const secondId = routeParts(messages)[0]?.id
+    expect(typeof firstId).toBe("string")
+    expect(typeof secondId).toBe("string")
+    expect(secondId).not.toBe(firstId)
+    expect(secondId).toBe(routePartsIn(messages[1]!)[0]?.id)
+  })
+
+  test("#given a legacy prt_ecc_route_ part on an earlier turn #when the transform runs #then it is still stripped", async () => {
+    // given
+    const hook = createEccIntentRouterHook({ allowedSkills: new Set(["tdd-workflow"]) })
+    const messages: MessageWithParts[] = [
+      createUserTurn("legacy-session", "implement a rate limiter for the API", { id: "msg_legacy_1" }),
+      createUserTurn("legacy-session", "implement a retry helper for the queue", { id: "msg_legacy_2" }),
+    ]
+    messages[0]!.parts.push({
+      id: "prt_ecc_route_msg_legacy_1",
+      sessionID: "legacy-session",
+      messageID: "msg_legacy_1",
+      type: "text",
+      text: `<!-- ${ECC_ROUTE_MARKER} intent=implement skill=tdd-workflow -->
+legacy marker`,
+      synthetic: true,
+    } as Part)
+
+    // when
+    await transformMessages(hook, messages)
+
+    // then the legacy id shape did not survive, and only the current turn carries a marker
+    expect(routePartsIn(messages[0]!)).toHaveLength(0)
+    expect(routePartsIn(messages[1]!)).toHaveLength(1)
+  })
+
+  test("#given three routed turns in one transcript #when each pass runs #then the marker lives only in the newest message", async () => {
+    // given
+    const hook = createEccIntentRouterHook({ allowedSkills: new Set(["tdd-workflow"]) })
+    const messages: MessageWithParts[] = [
+      createUserTurn("lifecycle-session", "implement a rate limiter for the API", { id: "msg_turn_1" }),
+    ]
+
+    // when the first turn is transformed and a second user turn arrives
+    await transformMessages(hook, messages)
+    messages.push(
+      createUserTurn("lifecycle-session", "implement a retry helper for the queue", { id: "msg_turn_2" }),
+    )
+    await transformMessages(hook, messages)
+
+    // then the stale marker was stripped from turn 1 and only turn 2 carries one
+    expect(routePartsIn(messages[0]!)).toHaveLength(0)
+    expect(routePartsIn(messages[1]!)).toHaveLength(1)
+    expect(routeParts(messages)).toHaveLength(1)
+
+    // when a third turn arrives and the transcript is transformed again
+    messages.push(
+      createUserTurn("lifecycle-session", "implement a caching layer for the API", { id: "msg_turn_3" }),
+    )
+    await transformMessages(hook, messages)
+
+    // then AC8 holds for the whole transcript: marker in the last message only
+    expect(routePartsIn(messages[0]!)).toHaveLength(0)
+    expect(routePartsIn(messages[1]!)).toHaveLength(0)
+    expect(routePartsIn(messages[2]!)).toHaveLength(1)
+    expect(routeParts(messages)).toHaveLength(1)
+    expect(routeParts(messages)[0]?.messageID).toBe("msg_turn_3")
   })
 })

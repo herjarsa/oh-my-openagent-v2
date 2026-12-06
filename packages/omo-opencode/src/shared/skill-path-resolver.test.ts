@@ -173,4 +173,23 @@ describe("resolveSkillPathReferences", () => {
 		//#then
 		expect(result).toBe("npx --package=@scope/pkg")
 	})
+
+	it("leaves fenced code blocks untouched so package specifiers survive", () => {
+		//#given
+		const content = [
+			"```typescript",
+			"import { verify } from '@solana/web3.js'",
+			"```",
+			"",
+			"Then run @scripts/verify.ts",
+		].join(String.fromCharCode(10))
+		const basePath = "/skills/security-review"
+
+		//#when
+		const result = resolveSkillPathReferences(content, basePath)
+
+		//#then
+		expect(result).toContain("from '@solana/web3.js'")
+		expect(result).toContain("/skills/security-review/scripts/verify.ts")
+	})
 })

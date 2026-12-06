@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.9] - 2026-12-05
+
+The ECC QA matrix grows from 11 to 14 cases (17 sub-runs). This entry records what the tree contains; it makes no claim that any of it has passed on a host, because a live matrix result belongs in the evidence root and not in this file. The three new guard cases are `guard-commit-quality` (stages a `debugger` line and drives a real `git commit` against a PATH shim, with the guard tag, the block text carrying the offending line, the guard's `git diff --cached` / `git show` calls, and the absent commit as its check set), `guard-config-protection` (edits `biome.json`, with the block naming the basename and the file staying unchanged as its checks), and `guard-doc-file-warning` (writes `SCRATCH.md`, with the warning naming the path as its check). Each declares a `silent` variant with `ecc_profiles: []` whose checks are the inverse: the tag is gone and the action actually happens, because without that half "blocked" could just mean "the tool never worked". 14 cases plus those three `silent` variants are the 17 sub-runs. The fake provider gains a `plan` mode that replays one scripted tool call per turn, the probe keeps every bind attempt, guard excerpt and plan step in the evidence, and `run.sh --case` plus `merge-reports.mjs` let the matrix run one case per container and stitch the reports back with a `mergedFrom` record (a constrained Docker host kills the engine during a long run). JSON polls now carry 15/30 s abort signals so a dead server fails a case instead of hanging the driver.
+
+Which agents render the ECC usage note is pinned by test rather than by reading the prompts: nine files carry or gate it (six agent prompt modules, two Sisyphus prompt-plumbing modules, one types module), two of them name `eccSkillUsageGuide` directly, seven agents render it (`sisyphus`, `hephaestus`, `atlas`, `prometheus`, `momus`, `oracle`, `sisyphus-junior`) and four never do (`librarian`, `explore`, `multimodal-looker`, `metis`). The three skill-filtering agents gate on ECC-flagged `availableSkills`, the four static-note agents gate on `eccEnabled`, and each renderer is proven in both directions: give it ECC input and the note appears, withhold it and the note is gone.
+
+`fork/main` (0.4.4) is merged into the published line without resurrecting its superseded content: the merge records ancestry with `-s ours` and carries the 25 files main changed that 0.5.8 never touched (home-bounded project discovery in both `project-discovery-dirs` copies, the hook-config setter seam, `node:`-only module-mock replay, lazy builtin skill templates, and the matching test fixes). `main` keeps the `promote` job and 0.5.8's `package.json`.
+
+The weekly upstream sync runbook is re-anchored to `main` at v1.6.0: fail-closed anchor guards for the schedule pin, the registry version floor (`max(latest, ecc-next)`) and the presence of the `promote` job, live CI observation instead of a stale baseline, gates the run writes itself, and a push of `HEAD:refs/heads/main` because the scheduled run works in an isolated worktree.
+## [0.5.5] - 2026-11-03
+
+Root-cause fix for the CI-only v2 wiring failure: the loader's `OmoConfigSchema` (plus `OmoConfigLayerSchema`, profile and typed-harness variants) now accepts a top-level `goal` section via new `OmoGoalSettingsSchema` / `OmoGoalSettingsLayerSchema` in `omo-config-core`, mirroring the plugin-side `GoalConfigSchema` bounds. A top-level `{"goal":{"enabled":true}}` project layer is no longer stripped as `unknown-keys`, so `validatePluginConfig` resolves `goal.enabled=true` with zero diagnostics and the bridge dispatches. Regenerated `assets/omo.schema.json` publishes the section. The wiring test keeps its one-cycle `[goal-bridge-diag]` layer log as CI evidence.
+
+## [0.5.4] - 2026-11-03
+
+Diagnostic release for the CI-only v2 wiring failure: the wiring test now logs a `[goal-bridge-diag]` line with every config-chain layer boundary (staged file presence/content, HOME/USERPROFILE/cwd/osHomedir, loader sources and layers with keys, loader diagnostics and profile, validated `goal` value plus validation messages). No assertion changes; the 0.5.3 HOME isolation proved insufficient and the local evidence already shows the staged top-level `goal` key is stripped as unknown-keys while an ambient `[opencode].goal` layer decides the local result. The CI log line will confirm the same signature on the runner.
+
+## [0.5.3] - 2026-11-02
+
+Makes the v2 wiring test hermetic: it now runs setup with HOME/USERPROFILE pointed at an empty dir so the staged project config is the only layer the loader can see, immune to ambient user-layer state or leaked env from earlier tests in the CI shard.
+
+## [0.5.2] - 2026-11-02
+
+Hermetic CI for the two order/environment-dependent tests that failed the 0.5.0/0.5.1 publishes: v2 wiring now stages project config at `.omo/omo.jsonc`, and the parent-wake liveness test isolates each manager in a fresh directory so foreign persisted task records cannot leak into the wake summary.
+
+## [0.5.1] - 2026-11-02
+
+Adapts the v2 port to fork invariants: goal message handling keeps the fork contract, v2 tool schemas use zod instead of effect, v2 host dispatch goes through a named host-session helper, and host packages resolve from the `omo-opencode` subpackage (no direct `effect` dependency).
+
+## [0.5.0] - 2026-11-02
+
+**Goals no longer die silently: hierarchy, enforceable budget, and child inheritance.** Goals gain parent/root linkage with a v2 store (auto-migration), real `auto_start` (plus `default_mode.goal` as legacy alias), and `inherit_goal` propagation into sync and background child sessions with remaining-budget handoff. Idle iterations pause on budget, errors accumulate stalls and pause at `max_stalls` (default 3), and `session.error`/`session.compacted` reactivate active goals. Completing a goal requires evidence text (`require_completion_evidence`, default on), a `_index.json` tracks goal trees, and the parent continuation prompt includes a child-session status table.
+
+**OpenCode v2 plugin port lands.** The `src/v2/` entry (goal tools, session wiring, event bridge, continuation) is ported to the new `packages/omo-opencode/src/v2/` layout on the OpenCode v2 API (`@opencode/plugin`, `effect` as host-provided externals).
+
+**ECC vendor bundle.** 311 skills, 71 agents and 35 commands vendored, with proactive per-agent skill usage (0.2.5-0.2.7).
+
+## [0.1.10] - 2026-10-23
+
+### Fixed
+
+Background task results are durable. Each finished task writes a record and a transcript to the OpenCode user data dir, `background_output` and `background_output(full_session=true)` read from it after the child session is deleted or the plugin restarts, the child session is kept for 24 hours instead of 10 minutes, and the completion notification lists every task the parent launched with a recoverable marker. `background_task.resultPersistence` configures the store; set `enabled: false` to restore the previous behaviour.
+
 ## [5.0.0-beta.90] - 2026-09-24
 
 ### Changed

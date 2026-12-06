@@ -1,11 +1,17 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { clearGoal, createGoal, readGoal, updateGoal } from "./store"
-import type { Goal, GoalStatus, TokenUsageSnapshot } from "./types"
+import { clearGoal, createGoal, listGoals as listGoalsFromStore, readGoal, updateGoal } from "./store"
+import type { Goal, GoalStatus, GoalUpdate, TokenUsageSnapshot } from "./types"
 import { validateObjective } from "./validation"
 
 export type GoalControllerOptions = {
   readonly projectDir: string
+}
+
+export type GoalLink = {
+  readonly parentGoalID?: string
+  readonly maxIterations?: number
+  readonly rootGoalID?: string
 }
 
 export type TuiLoopSnapshot = {
@@ -48,17 +54,50 @@ export function createGoalController(options: GoalControllerOptions) {
   }
 
   return {
-    setGoal(sessionID: string, rawObjective: string): Goal {
-      const objective = validateObjective(rawObjective)
+    setGoal(sessionID: string, rawObjective: string, link?: GoalLink): Goal {
+      const objective =
+        typeof rawObjective === "string" ? validateObjective(rawObjective) : validateObjective("")
       const ref = storeRef(sessionID)
       clearGoal(ref)
-      const goal = createGoal(ref, objective)
+      let goal = createGoal(ref, objective)
+      if (link?.maxIterations !== undefined) {
+        const withBudget = updateGoal(ref, { maxIterations: link.maxIterations })
+        if (withBudget !== null) goal = withBudget
+      }
+      if (link && (link.parentGoalID !== undefined || link.rootGoalID !== undefined)) {
+        const updated = updateGoal(ref, {
+          ...(link.parentGoalID !== undefined ? { parentGoalID: link.parentGoalID } : {}),
+          ...(link.rootGoalID !== undefined ? { rootGoalID: link.rootGoalID } : {}),
+        })
+        if (updated !== null) goal = updated
+      }
       writeTuiMirror(sessionID, goal)
       return goal
     },
-
     getGoal(sessionID: string): Goal | null {
       return readGoal(storeRef(sessionID))
+    },
+    listGoals(): Goal[] {
+      return listGoalsFromStore(baseDir)
+    },
+
+    listActiveGoals(): Goal[] {
+      return listGoalsFromStore(baseDir).filter((goal) => goal.status === "active")
+    },
+
+    addChildSession(sessionID: string, childSessionID: string): Goal | null {
+      const ref = storeRef(sessionID)
+      const existing = readGoal(ref)
+      if (existing === null) return null
+      if (existing.childSessionIDs.includes(childSessionID)) return existing
+      const updated = updateGoal(ref, { childSessionIDs: [...existing.childSessionIDs, childSessionID] } as GoalUpdate & { readonly childSessionIDs: readonly string[] })
+      if (updated) writeTuiMirror(sessionID, updated)
+      return updated
+    },
+    updateProgress(sessionID: string, update: GoalUpdate): Goal | null {
+      const goal = updateGoal(storeRef(sessionID), update)
+      if (goal !== null) writeTuiMirror(sessionID, goal)
+      return goal
     },
 
     pauseGoal(sessionID: string): Goal | null {
@@ -87,7 +126,30 @@ export function createGoalController(options: GoalControllerOptions) {
       return goal
     },
 
-    accountUsage(sessionID: string, usage: TokenUsageSnapshot, elapsedSeconds: number): Goal | null {
+    /**
+     * Claim a startup resume for a goal: bump the resume counter and refresh the
+     * start timestamp. The caller dispatches first and marks only on success.
+     */
+    markResumed(sessionID: string): Goal | null {
+      const ref = storeRef(sessionID)
+      const goal = readGoal(ref)
+      if (goal === null) {
+        return null
+      }
+      const updated = updateGoal(ref, {
+        resumeCount: (goal.resumeCount ?? 0) + 1,
+        lastStartedAt: nowSeconds(),
+      })
+      if (updated !== null) writeTuiMirror(sessionID, updated)
+      return updated
+    },
+
+    accountUsage(
+      sessionID: string,
+      usage: TokenUsageSnapshot,
+      elapsedSeconds: number,
+      snapshot?: { readonly sessionTokenTotal?: number; readonly accountedAt?: number },
+    ): Goal | null {
       const ref = storeRef(sessionID)
       const goal = readGoal(ref)
       if (goal === null || goal.status !== "active") {
@@ -97,6 +159,10 @@ export function createGoalController(options: GoalControllerOptions) {
       const updated = updateGoal(ref, {
         tokensUsed: goal.tokensUsed + tokenDelta,
         timeUsedSeconds: goal.timeUsedSeconds + Math.max(0, elapsedSeconds),
+        lastAccountedAt: snapshot?.accountedAt ?? nowSeconds(),
+        ...(snapshot?.sessionTokenTotal !== undefined
+          ? { lastAccountedTokens: snapshot.sessionTokenTotal }
+          : {}),
       })
       if (updated !== null) writeTuiMirror(sessionID, updated)
       return updated
@@ -110,4 +176,8 @@ export function createGoalController(options: GoalControllerOptions) {
 
 export function goalStatusForTui(status: GoalStatus): "in_progress" | "complete" {
   return status === "complete" ? "complete" : "in_progress"
+}
+
+function nowSeconds(): number {
+  return Math.trunc(Date.now() / 1000)
 }

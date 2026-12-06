@@ -14,7 +14,10 @@ export async function extractSkillBody(skill: LoadedSkill): Promise<string> {
     return trimSkillInstruction(fullTemplate)
   }
 
-  if (skill.scope === "config" && skill.definition.template) {
+  // Config-inline skills keep their body in definition.template. A vendored ECC
+  // skill is path-based, so it must never be served from a template it does not
+  // own (its origin flag outranks shared without changing the scope label).
+  if (!skill.eccOrigin && skill.scope === "config" && skill.definition.template) {
     return trimSkillInstruction(skill.definition.template)
   }
 

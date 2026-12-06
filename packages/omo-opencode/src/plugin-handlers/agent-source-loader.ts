@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { eccAgentsRootPath, isEccEnabled } from "@oh-my-opencode/skills-loader-core";
+import { eccAgentsRootPath, isEccEnabled } from "@oh-my-opencode/skills-loader-core/opencode-skill-loader/loader";
 import {
   loadAgentDefinitions,
   loadOpencodeGlobalAgents,

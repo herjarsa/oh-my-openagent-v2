@@ -5,7 +5,7 @@ import { builtinToLoadedSkill } from "./merger/builtin-skill-converter"
 import { configEntryToLoadedSkill } from "./merger/config-skill-entry-loader"
 import { mergeSkillDefinitions } from "./merger/skill-definition-merger"
 import { normalizeSkillsConfig } from "./merger/skills-config-normalizer"
-import { SCOPE_PRIORITY } from "./merger/scope-priority"
+import { outranks } from "./merger/scope-priority"
 import { isDisabledSkillAlias } from "./skill-discovery"
 
 export interface MergeSkillsOptions {
@@ -83,7 +83,7 @@ export function mergeSkills(
 
   for (const skill of fileSystemSkills) {
     const existing = skillMap.get(skill.name)
-    if (!existing || SCOPE_PRIORITY[skill.scope] > SCOPE_PRIORITY[existing.scope]) {
+    if (!existing || outranks(skill, existing)) {
       skillMap.set(skill.name, skill)
     }
   }

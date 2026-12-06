@@ -8,20 +8,33 @@ export type GoalStatus = z.infer<typeof GoalStatusSchema>
 export const GoalSchema = z.object({
   id: z.string(),
   sessionID: z.string(),
+  parentGoalID: z.string().optional(),
+  rootGoalID: z.string().optional(),
+  childSessionIDs: z.array(z.string()).default([]),
   objective: z.string(),
   status: GoalStatusSchema,
   tokensUsed: z.number().int().nonnegative(),
   timeUsedSeconds: z.number().int().nonnegative(),
+  iteration: z.number().int().nonnegative().default(0),
+  maxIterations: z.number().int().positive().default(100),
+  stallCount: z.number().int().nonnegative().default(0),
+  pauseReason: z.string().optional(),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
   lastStartedAt: z.number().int().nonnegative().optional(),
   completedAt: z.number().int().nonnegative().optional(),
+  /** How many times startup recovery already restarted this goal. */
+  resumeCount: z.number().int().nonnegative().optional(),
+  /** Epoch seconds of the last usage accounting pass. */
+  lastAccountedAt: z.number().int().nonnegative().optional(),
+  /** Cumulative session token total observed at the last accounting pass. */
+  lastAccountedTokens: z.number().int().nonnegative().optional(),
 })
 
 export type Goal = z.infer<typeof GoalSchema>
 
 export const GoalFileSchema = z.object({
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   goal: GoalSchema.nullable(),
 })
 
@@ -45,6 +58,17 @@ export type GoalUpdate = {
   readonly status?: GoalStatus
   readonly tokensUsed?: number
   readonly timeUsedSeconds?: number
+  readonly lastStartedAt?: number
+  readonly resumeCount?: number
+  readonly lastAccountedAt?: number
+  readonly lastAccountedTokens?: number
+  readonly parentGoalID?: string
+  readonly rootGoalID?: string
+  readonly childSessionIDs?: readonly string[]
+  readonly iteration?: number
+  readonly maxIterations?: number
+  readonly stallCount?: number
+  readonly pauseReason?: string
 }
 
 export const GoalToolSnapshotSchema = z.object({
