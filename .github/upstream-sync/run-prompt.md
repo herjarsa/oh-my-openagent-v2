@@ -1,7 +1,7 @@
 # upstream-weekly-sync - semantic full-repo run prompt, Version: 1.7.0
 
 > Version: 1.7.0 (2026-12-06) | canonical train: `chore/fork-npm-publish` (the fork's principal branch, carrying the highest published `v2-*` release; never a pinned SHA)
-> Blob-SHA: 809b75b98dd68d94dd1dc4ca066f446ba3b535bf
+> Blob-SHA: 7351bbb2fecfa0011b9f0b1e1297088ab4b7ff85
 > | upstream: remote `upstream` = `code-yeongyu/oh-my-openagent` (added by 0 when missing), branch `dev` (fetch `upstream dev --tags`)
 > | fork remote: `fork` = `herjarsa/oh-my-openagent-v2` (added by 0 when missing); every push targets it
 > | fork: `herjarsa/oh-my-openagent-v2`, remote `fork`
@@ -326,6 +326,7 @@ unrunnable and would strand a freshly published `ecc-next` version with no promo
 run must not publish into that state. If the train predates the promote job, bring the train
 forward to the highest published `v2-*` tag content and rerun. Never bypass by deleting this
 guard or by hand-running `npm dist-tag add`.
+> D2 HOLD (2026-12-06, upstream anomalyco/opencode#68786): the 2.2.5 host does not register file-plugin agents, so `latest` stays at 0.5.8 for this train. Weekly runs MUST NOT execute section 5C: after a green 5B publish, assert the polled `latest` still equals its pre-run value and record the hold. The 5C promote path reactivates only on a row-17 activation proof. This narrows what 5C may do; it weakens no fail-closed guard.
 
 ## 0B) ECC-FETCH (second source - aborts ONLY the ECC leg)
 
