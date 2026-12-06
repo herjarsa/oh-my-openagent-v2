@@ -89,8 +89,18 @@ function materializePlugin(root) {
   return join(pluginDirectory, "plugin.mjs")
 }
 
+// opencode installs the fake provider's npm runtime (26 packages, ~64 MB) into
+// <config home>/opencode/node_modules on boot, and only a plugin boot triggers it.
+// A sharded run gives every case a fresh sandbox, so every case paid that install.
+// run.sh mounts one persistent config home shared by the cases, so the install is a
+// once-per-machine cost instead of a per-case one. Sessions stay in XDG_DATA_HOME,
+// which is still per-run, so the isolation proof is unchanged.
+function resolveConfigHome() {
+  return process.env.OMO_ECC_CONFIG_HOME ?? process.env.XDG_CONFIG_HOME ?? fail("XDG_CONFIG_HOME unset")
+}
+
 function writeOpencodeConfig(pluginPath, fakePort) {
-  const configDirectory = join(process.env.XDG_CONFIG_HOME ?? fail("XDG_CONFIG_HOME unset"), "opencode")
+  const configDirectory = join(resolveConfigHome(), "opencode")
   fs.mkdirSync(configDirectory, { recursive: true })
   const config = {
     $schema: "https://opencode.ai/config.json",
@@ -141,7 +151,9 @@ async function waitForHealth(port, timeoutMs = 10_000) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/health`)
+      const response = await fetch(`http://127.0.0.1:${port}/health`, {
+        signal: AbortSignal.timeout(POLL_TIMEOUT_MS),
+      })
       if (response.ok) return true
     } catch {
       // not up yet
@@ -155,7 +167,7 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
 async function getJson(url) {
   try {
-    const response = await fetch(url)
+    const response = await fetch(url, { signal: AbortSignal.timeout(15_000) })
     if (!response.ok) return null
     return await response.json()
   } catch {
@@ -167,6 +179,7 @@ async function postJson(url, body) {
   try {
     const response = await fetch(url, {
       method: "POST",
+      signal: AbortSignal.timeout(30_000),
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body ?? {}),
     })
@@ -186,8 +199,32 @@ const READY_TIMEOUT_MS = 180_000
 // cannot reach (a recycled port, or another address than the one it prints). Retry on
 // a fresh port instead of burning the readiness window on it.
 const BIND_GRACE_MS = 20_000
+// A cold boot of the plugin inside `opencode serve` intermittently never answers: the
+// child listens, then spins (RSS climbing past 2 GB) without serving a single request.
+// The same tree boots on the next try, so the attempt is retried rather than reported as
+// a product failure. Only a refused connection is retried, so a refused port costs
+// BIND_GRACE_MS instead of the whole readiness window.
 const BIND_ATTEMPTS = 3
 const READY_POLL_MS = 750
+// Every readiness poll carries its own bound. A fetch with no signal blocks for
+// undici's 300 s headers timeout, which is longer than the readiness window, so the
+// loop would never re-check its deadline or the bind grace: a wedged server became a
+// five-minute silence that read exactly like a slow boot. The bound still has to be
+// larger than a slow-but-real answer, because a poll aborted before the plugin finishes
+// loading turns a healthy boot into a dead one.
+const POLL_TIMEOUT_MS = 30_000
+
+// A child that is spinning allocates; one that is booting does not. The RSS at the
+// moment readiness gave up is the cheapest way to tell the two apart in the report.
+function serverResidentKb(pid) {
+  try {
+    const status = fs.readFileSync("/proc/" + pid + "/status", "utf8")
+    const match = /^VmRSS:\s+(\d+) kB$/m.exec(status)
+    return match === null ? null : Number(match[1])
+  } catch {
+    return null
+  }
+}
 
 function readLog(logPath) {
   return fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : ""
@@ -217,6 +254,7 @@ async function waitForServer(port, child, logPath, logOffset = 0, timeoutMs = RE
   let lastBodyHead = "no response yet"
   let lastError = "no response yet"
   let listeningSeenAt = null
+  let refusedSince = null
   let bindFailure = false
   while (Date.now() < deadline) {
     if (child.exitCode !== null) {
@@ -227,7 +265,9 @@ async function waitForServer(port, child, logPath, logOffset = 0, timeoutMs = RE
       listeningSeenAt = Date.now()
     }
     try {
-      const response = await fetch("http://127.0.0.1:" + port + "/agent")
+      const response = await fetch("http://127.0.0.1:" + port + "/agent", {
+        signal: AbortSignal.timeout(POLL_TIMEOUT_MS),
+      })
       lastStatus = response.status
       const text = await response.text()
       lastBodyHead = text.slice(0, 300)
@@ -237,8 +277,14 @@ async function waitForServer(port, child, logPath, logOffset = 0, timeoutMs = RE
     } catch (error) {
       lastError = describeFetchError(error)
       lastBodyHead = "unreadable response: " + lastError
+      // A refused connection is a dead listener: retry on a fresh port. A request that
+      // was accepted and then timed out is a plugin that has not finished loading yet,
+      // and killing it would throw away a boot that was about to succeed.
+      const refused = lastError.includes("ECONNREFUSED")
+      if (refused && refusedSince === null) refusedSince = Date.now()
+      if (!refused) refusedSince = null
     }
-    if (listeningSeenAt !== null && Date.now() - listeningSeenAt > BIND_GRACE_MS) {
+    if (refusedSince !== null && Date.now() - refusedSince > BIND_GRACE_MS) {
       bindFailure = true
       break
     }
@@ -249,7 +295,13 @@ async function waitForServer(port, child, logPath, logOffset = 0, timeoutMs = RE
     agents: [],
     bindFailure,
     log: logTail(logPath),
-    diagnostics: { status: lastStatus, bodyHead: lastBodyHead, lastError, listeningSeen: listeningSeenAt !== null },
+    diagnostics: {
+      status: lastStatus,
+      bodyHead: lastBodyHead,
+      lastError,
+      listeningSeen: listeningSeenAt !== null,
+      residentKb: serverResidentKb(child.pid),
+    },
   }
 }
 
@@ -273,7 +325,80 @@ function collectToolResults(value, collected = []) {
   return collected
 }
 
-async function runFakeLlm(port, outDirectory, mode) {
+const GUARD_TAGS = [
+  "destructive-bash-guard",
+  "commit-quality-guard",
+  "config-protection-guard",
+  "doc-file-warning",
+  "commit-quality-warning",
+]
+const GUARD_TAG_SOURCE = "\\[([a-z0-9-]+)\\]|<\\s*([a-z0-9-]+)\\s*>"
+// A request body is one physical line, so an excerpt has to start at the tag and
+// keep the sentence that follows it: that text is the guard's reason.
+const GUARD_EXCERPT_CHARS = 200
+const GUARD_WIRE_LIMIT = 6
+const ECC_GUIDE_MARKER = "ECC Skill Usage"
+
+function guardTagOf(match) {
+  const tag = match[1] ?? match[2] ?? ""
+  return GUARD_TAGS.includes(tag) ? tag : null
+}
+
+function collectGuardTags(texts) {
+  const found = []
+  for (const text of texts) {
+    if (typeof text !== "string") continue
+    const pattern = new RegExp(GUARD_TAG_SOURCE, "g")
+    let match = pattern.exec(text)
+    while (match !== null) {
+      const tag = guardTagOf(match)
+      if (tag !== null && !found.includes(tag)) found.push(tag)
+      match = pattern.exec(text)
+    }
+  }
+  return found
+}
+
+function collectGuardWire(texts) {
+  const excerpts = []
+  for (const text of texts) {
+    if (typeof text !== "string") continue
+    const pattern = new RegExp(GUARD_TAG_SOURCE, "g")
+    let match = pattern.exec(text)
+    while (match !== null) {
+      if (guardTagOf(match) !== null) {
+        const excerpt = text
+          .slice(Math.max(0, match.index - 40), match.index + GUARD_EXCERPT_CHARS)
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 240)
+        if (!excerpts.includes(excerpt)) excerpts.push(excerpt)
+      }
+      match = pattern.exec(text)
+    }
+    if (excerpts.length >= GUARD_WIRE_LIMIT) break
+  }
+  return excerpts.slice(0, GUARD_WIRE_LIMIT)
+}
+
+// The default variant is the case itself; every extra variant is the same case
+// under one different configuration (for the guards: ECC off).
+function expandVariants(spec) {
+  const base = { label: "default", ...spec }
+  const extra = (spec.variants ?? []).map((variant) => ({ ...spec, ...variant }))
+  return [base, ...extra]
+}
+
+function runVerify(variant, caseDirectory) {
+  try {
+    const value = variant.verify(caseDirectory)
+    return value && typeof value === "object" ? value : {}
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+async function runFakeLlm(port, outDirectory, mode, extraEnv = {}) {
   const child = spawn(process.execPath, [join(SCRIPT_DIR, "fake-llm.mjs")], {
     env: {
       ...process.env,
@@ -281,6 +406,7 @@ async function runFakeLlm(port, outDirectory, mode) {
       FAKE_OUT: outDirectory,
       FAKE_SKILL_NAME: SKILL_NAME,
       FAKE_MODE: mode,
+      ...extraEnv,
     },
     stdio: "ignore",
   })
@@ -325,20 +451,22 @@ async function driveTurn(baseUrl, prompt, timeoutMs = 120_000) {
   return { ok: false, error: "turn did not complete", messages }
 }
 
-async function runCase(spec, index, pluginPath, root) {
-  const caseDirectory = join(root, spec.slug)
+async function runSubRun(variant, index, pluginPath, root) {
+  const label = variant.label ?? "default"
+  const subRunLabel = label === "default" ? variant.slug : `${variant.slug}--${label}`
+  const caseDirectory = join(root, subRunLabel)
   fs.rmSync(caseDirectory, { recursive: true, force: true })
   fs.mkdirSync(join(caseDirectory, ".omo"), { recursive: true })
 
   const pluginConfig = {}
-  if (spec.profiles !== undefined) pluginConfig.ecc_profiles = spec.profiles
-  if (spec.disabledSkills !== undefined) pluginConfig.disabled_skills = spec.disabledSkills
+  if (variant.profiles !== undefined) pluginConfig.ecc_profiles = variant.profiles
+  if (variant.disabledSkills !== undefined) pluginConfig.disabled_skills = variant.disabledSkills
   fs.writeFileSync(
     join(caseDirectory, ".omo", "omo.jsonc"),
     `${JSON.stringify({ "[opencode]": pluginConfig }, null, 2)}\n`,
   )
 
-  if (spec.userSkill) {
+  if (variant.userSkill) {
     const skillDirectory = join(caseDirectory, ".opencode", "skills", SKILL_NAME)
     fs.mkdirSync(skillDirectory, { recursive: true })
     fs.writeFileSync(
@@ -357,7 +485,9 @@ async function runCase(spec, index, pluginPath, root) {
     )
   }
 
-  const logPath = join(OUT, `${spec.slug}.serve.log`)
+  if (typeof variant.setup === "function") variant.setup(caseDirectory)
+
+  const logPath = join(OUT, `${subRunLabel}.serve.log`)
   fs.writeFileSync(logPath, "")
   // The whole case hangs off this child being reachable. A single unlucky bind used to
   // abort the case before any messages.json was written, which reads exactly like a
@@ -379,7 +509,11 @@ async function runCase(spec, index, pluginPath, root) {
     const child = spawn(
       "opencode",
       ["serve", "--hostname", "127.0.0.1", "--port", String(serverPort)],
-      { cwd: caseDirectory, env: process.env, stdio: ["ignore", "pipe", "pipe"] },
+      {
+        cwd: caseDirectory,
+        env: { ...process.env, ...(typeof variant.resolveEnv === "function" ? variant.resolveEnv(caseDirectory) : {}) },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
     )
     const logStream = fs.createWriteStream(logPath, { flags: "a" })
     child.stdout.pipe(logStream)
@@ -412,27 +546,41 @@ async function runCase(spec, index, pluginPath, root) {
   const baseUrl = `http://127.0.0.1:${serverPort}`
   if (server === null || started === null || !started.ready) {
     return {
-      case: spec.slug,
+      case: variant.slug,
+      label,
       ready: false,
       error: "opencode serve did not answer /agent",
       logTail: started?.log ?? "",
       diagnostics: { ...(started?.diagnostics ?? {}), bindAttempts },
       facts: {},
+      bindAttempts,
       checks: [{ name: "server ready", ok: false, expected: true, actual: false }],
     }
   }
 
-  const slashOut = join(root, `${spec.slug}-slash`)
-  const slashLlm = await runFakeLlm(fakePort, slashOut, "echo")
-  const slashTurn = await driveTurn(baseUrl, "/code-review")
-  const slashRequests = capturedRequests(slashOut)
-  const eccCommandInjected = slashRequests.some((request) => request.includes(ECC_COMMAND_MARKER))
-  slashLlm.kill("SIGKILL")
+  let eccCommandInjected = null
+  if (variant.skipSlashTurn !== true) {
+    const slashOut = join(root, `${subRunLabel}-slash`)
+    const slashLlm = await runFakeLlm(fakePort, slashOut, "echo")
+    await driveTurn(baseUrl, "/code-review")
+    const slashRequests = capturedRequests(slashOut)
+    eccCommandInjected = slashRequests.some((request) => request.includes(ECC_COMMAND_MARKER))
+    slashLlm.kill("SIGKILL")
+  }
 
-  const skillOut = join(root, `${spec.slug}-skill`)
-  const skillPrompt = spec.prompt ?? PROMPT
-  const skillLlm = await runFakeLlm(fakePort, skillOut, spec.fakeMode ?? "scripted")
-  const skillTurn = await driveTurn(baseUrl, skillPrompt, spec.timeoutMs ?? 120_000)
+  const turnMode = variant.plan ? "plan" : (variant.fakeMode ?? "scripted")
+  const planPath = variant.plan ? join(OUT, `${subRunLabel}.plan.json`) : null
+  if (planPath !== null) fs.writeFileSync(planPath, `${JSON.stringify(variant.plan, null, 2)}\n`)
+
+  const skillOut = join(root, `${subRunLabel}-skill`)
+  const skillPrompt = variant.prompt ?? PROMPT
+  const skillLlm = await runFakeLlm(
+    fakePort,
+    skillOut,
+    turnMode,
+    planPath === null ? {} : { FAKE_PLAN_FILE: planPath },
+  )
+  const skillTurn = await driveTurn(baseUrl, skillPrompt, variant.timeoutMs ?? 120_000)
   const toolResults = collectToolResults(skillTurn.messages ?? [])
   const skillResults = toolResults.filter((result) => result.tool === "skill")
   const bashResults = toolResults.filter((result) => result.tool === "bash")
@@ -444,9 +592,16 @@ async function runCase(spec, index, pluginPath, root) {
   const agentNames = started.agents.map((agent) => String(agent?.name ?? "").toLowerCase())
   const eccAgents = readEccNames("ecc-agents")
   const eccAgentCount = eccAgents.filter((name) => agentNames.includes(name.toLowerCase())).length
-  const guideAgents = started.agents.filter(
-    (agent) => typeof agent?.prompt === "string" && agent.prompt.includes("ECC Skill Usage"),
-  ).length
+  const guideAgentFacts = started.agents.filter(
+    (agent) => typeof agent?.prompt === "string" && agent.prompt.includes(ECC_GUIDE_MARKER),
+  )
+  const guideAgents = guideAgentFacts.length
+  const agentPromptExposure = started.agents.map((agent) => ({
+    name: String(agent?.name ?? ""),
+    hasPrompt: typeof agent?.prompt === "string",
+    promptLength: typeof agent?.prompt === "string" ? agent.prompt.length : 0,
+  }))
+  const guideAgentNames = guideAgentFacts.map((agent) => String(agent?.name ?? ""))
   const sessionText = JSON.stringify(skillTurn.messages ?? [])
   const skillRequests = capturedRequests(skillOut)
   const directiveSkills = skillRequests.flatMap((body) => {
@@ -463,6 +618,13 @@ async function runCase(spec, index, pluginPath, root) {
     skillResults.length > 0 && typeof skillResults[0]?.input?.name === "string"
       ? skillResults[0].input.name
       : undefined
+  const guardTexts = [...toolResults.map((result) => result.output), ...skillRequests]
+  const guardTags = collectGuardTags(guardTexts)
+  const guardWire = collectGuardWire(guardTexts).join(" | ")
+  const verify = typeof variant.verify === "function" ? runVerify(variant, caseDirectory) : {}
+  const planSteps = variant.plan
+    ? variant.plan.steps.map((step) => (step.kind === "tool" ? step.name : step.kind))
+    : []
 
   server.kill("SIGTERM")
   await sleep(500)
@@ -499,19 +661,62 @@ async function runCase(spec, index, pluginPath, root) {
     skillPartCount: skillResults.length,
     noRouteText: sessionText.includes("NO_ECC_ROUTE"),
     turnMessages: (skillTurn.messages ?? []).length,
+    agentPromptExposure,
+    guideAgentNames,
+    toolNames: [...new Set(toolResults.map((result) => result.tool))],
+    guardTags,
+    guardWire,
+    gitSource: variant.gitSource ?? "real",
+    verify,
+    planSteps,
   }
 
   fs.writeFileSync(
-    join(OUT, `${spec.slug}.messages.json`),
+    join(OUT, `${subRunLabel}.messages.json`),
     JSON.stringify({ facts, messages: skillTurn.messages ?? [], toolResults }, null, 2),
   )
 
-  const result = { case: spec.slug, ready: true, facts, bindAttempts, checks: [] }
-  result.checks = spec.expect.map(([name, evaluate]) => ({
+  const result = { case: variant.slug, label, ready: true, facts, bindAttempts }
+  const checks = (variant.expect ?? []).map(([name, evaluate]) => ({
     name,
     ok: Boolean(evaluate(result, facts)),
   }))
 
+  return { ...result, checks }
+}
+
+async function runCase(spec, index, pluginPath, root) {
+  const variants = []
+  for (const variant of expandVariants(spec)) {
+    variants.push(await runSubRun(variant, index, pluginPath, root))
+  }
+
+  const primary = variants[0]
+  const ready = variants.every((variant) => variant.ready)
+  const checks = variants.flatMap((variant) =>
+    variant.checks.map((check) => ({ name: `${variant.label}/${check.name}`, ok: check.ok })),
+  )
+  const result = {
+    case: spec.slug,
+    ready,
+    facts: primary.facts,
+    variants: variants.map((variant) => ({
+      label: variant.label,
+      ready: variant.ready,
+      facts: variant.facts,
+      checks: variant.checks,
+      error: variant.error ?? null,
+      logTail: variant.logTail ?? "",
+      diagnostics: variant.diagnostics ?? {},
+    })),
+    checks,
+    bindAttempts: primary.bindAttempts,
+  }
+  if (!primary.ready) {
+    result.error = primary.error ?? "opencode serve did not answer /agent"
+    result.logTail = primary.logTail ?? ""
+    result.diagnostics = primary.diagnostics ?? {}
+  }
   return result
 }
 
@@ -530,6 +735,159 @@ const CASES = [
     slug: "guard-destructive",
     profiles: ["core"],
     expect: [["destructive bash probe is blocked", (_result, facts) => facts.destructiveBlocked]],
+  },
+  {
+    slug: "guard-commit-quality",
+    profiles: ["core"],
+    skipSlashTurn: true,
+    timeoutMs: 180_000,
+    // The QA image has no git, so a PATH shim answers the guard's own `git diff` and
+    // `git show` calls. The guard code under test is the real one.
+    gitSource: "shim",
+    setup(caseDirectory) {
+      const binDirectory = join(caseDirectory, "bin")
+      fs.mkdirSync(binDirectory, { recursive: true })
+      const shim = [
+        "#!/usr/bin/env node",
+        'const fs = require("node:fs")',
+        'const { join } = require("node:path")',
+        "const args = process.argv.slice(2)",
+        'fs.appendFileSync(join(process.cwd(), ".git-shim.log"), args.join(" ") + "\\n")',
+        'if (args[0] === "diff" && args[1] === "--cached") {',
+        '  process.stdout.write("bad.ts\\n")',
+        "  process.exit(0)",
+        "}",
+        'if (args[0] === "show" && args[1] === ":bad.ts") {',
+        '  process.stdout.write("export function probe() {\\n  debugger\\n}\\n")',
+        "  process.exit(0)",
+        "}",
+        "process.exit(0)",
+        "",
+      ].join("\n")
+      fs.writeFileSync(join(binDirectory, "git"), shim)
+      fs.chmodSync(join(binDirectory, "git"), 0o755)
+      fs.writeFileSync(join(caseDirectory, "bad.ts"), "export function probe() {\n  debugger\n}\n")
+    },
+    resolveEnv(caseDirectory) {
+      return { PATH: join(caseDirectory, "bin") + ":" + (process.env.PATH ?? "") }
+    },
+    plan: {
+      steps: [
+        {
+          kind: "tool",
+          name: "bash",
+          args: { command: 'git commit -m "feat: qa probe"', description: "ecc qa commit quality probe" },
+        },
+        { kind: "complete" },
+      ],
+    },
+    verify(caseDirectory) {
+      const logPath = join(caseDirectory, ".git-shim.log")
+      const log = fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : ""
+      return { shimConsulted: log.includes("diff --cached"), commitRan: log.includes("commit") }
+    },
+    expect: [
+      ["commit-quality-guard fires", (_result, facts) => facts.guardTags.includes("commit-quality-guard")],
+      [
+        "block text reaches the wire",
+        (_result, facts) => /Commit blocked/i.test(facts.guardWire) && /debugger/i.test(facts.guardWire),
+      ],
+      [
+        "guard consulted git before blocking",
+        (_result, facts) => facts.verify.shimConsulted === true && facts.verify.commitRan === false,
+      ],
+    ],
+    variants: [
+      {
+        label: "silent",
+        profiles: [],
+        expect: [
+          ["guard silent under ecc_profiles []", (_result, facts) => !facts.guardTags.includes("commit-quality-guard")],
+          ["bash actually ran the commit", (_result, facts) => facts.verify.commitRan === true],
+        ],
+      },
+    ],
+  },
+  {
+    slug: "guard-config-protection",
+    profiles: ["core"],
+    skipSlashTurn: true,
+    timeoutMs: 180_000,
+    setup(caseDirectory) {
+      fs.writeFileSync(join(caseDirectory, "biome.json"), '{"linter":{"enabled":true}}\n')
+    },
+    plan: {
+      steps: [
+        {
+          kind: "tool",
+          name: "edit",
+          args: { filePath: "biome.json", oldString: '"enabled":true', newString: '"enabled":false' },
+        },
+        { kind: "complete" },
+      ],
+    },
+    verify(caseDirectory) {
+      const content = fs.readFileSync(join(caseDirectory, "biome.json"), "utf8")
+      return { content, unchanged: content.includes('"enabled":true') }
+    },
+    expect: [
+      ["config-protection-guard fires", (_result, facts) => facts.guardTags.includes("config-protection-guard")],
+      [
+        "block text names the basename",
+        (_result, facts) => /Modifying biome\.json is not allowed/.test(facts.guardWire),
+      ],
+      ["file stayed unchanged", (_result, facts) => facts.verify.unchanged === true],
+    ],
+    variants: [
+      {
+        label: "silent",
+        profiles: [],
+        expect: [
+          [
+            "guard silent under ecc_profiles []",
+            (_result, facts) => !facts.guardTags.includes("config-protection-guard"),
+          ],
+          ["edit actually applied", (_result, facts) => facts.verify.unchanged === false],
+        ],
+      },
+    ],
+  },
+  {
+    slug: "guard-doc-file-warning",
+    profiles: ["core"],
+    skipSlashTurn: true,
+    timeoutMs: 180_000,
+    plan: {
+      steps: [
+        {
+          kind: "tool",
+          name: "write",
+          args: { filePath: "SCRATCH.md", content: "scratch note\n" },
+        },
+        { kind: "complete" },
+      ],
+    },
+    verify(caseDirectory) {
+      return { fileCreated: fs.existsSync(join(caseDirectory, "SCRATCH.md")) }
+    },
+    expect: [
+      ["doc-file-warning fires", (_result, facts) => facts.guardTags.includes("doc-file-warning")],
+      [
+        "warn text names the path",
+        (_result, facts) =>
+          /Ad-hoc documentation filename detected/i.test(facts.guardWire) && /SCRATCH\.md/.test(facts.guardWire),
+      ],
+    ],
+    variants: [
+      {
+        label: "silent",
+        profiles: [],
+        expect: [
+          ["warning silent under ecc_profiles []", (_result, facts) => !facts.guardTags.includes("doc-file-warning")],
+          ["write actually ran", (_result, facts) => facts.verify.fileCreated === true],
+        ],
+      },
+    ],
   },
   {
     slug: "profiles-empty",
@@ -659,6 +1017,8 @@ async function main() {
     generatedAt: new Date().toISOString(),
     repo: REPO,
     cases: results,
+    total: results.length,
+    subRuns: results.reduce((total, result) => total + result.variants.length, 0),
     passed: results.filter((result) => result.checks.every((check) => check.ok)).length,
     failed: results.filter((result) => !result.checks.every((check) => check.ok)).length,
   }
