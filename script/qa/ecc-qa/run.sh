@@ -99,6 +99,10 @@ tr -d '\r' < "$REPO_ROOT/script/agent/qa-sandbox.sh" > "$SANDBOX_HELPER"
 # fresh sandbox (~64 MB, 26 packages), so a sharded run paid it once per case. The
 # config home is shared here, which makes it a once-per-machine cost; sessions still
 # live in the per-run XDG_DATA_HOME, so the isolation proof is unchanged.
+# Shared config home: the fake provider npm runtime installs once here instead
+# of once per case. The probe writes opencode.json via OMO_ECC_CONFIG_HOME and
+# the server resolves it via XDG_CONFIG_HOME, so both variables must point at
+# this directory (XDG_DATA_HOME stays per-run: session isolation is unchanged).
 CONFIG_ROOT="$REPO_ROOT/.omo/ecc-config-home"
 mkdir -p "$CONFIG_ROOT"
 
@@ -140,7 +144,7 @@ if [ -n "$DOCKER_IMAGE" ]; then
     -e OMO_ECC_CONFIG_HOME=/qa-config \
     -e OPENCODE_SERVER_PASSWORD \
     "$DOCKER_IMAGE" \
-    bash -lc "cd $CONTAINER_REPO && set -a && . /qa-out/.qa-sandbox.sh >/dev/null && set +a && node script/qa/ecc-qa/probe.mjs --repo $CONTAINER_REPO --out /qa-out --assert --docker $DOCKER_IMAGE${CASE_SLUG:+ --case $CASE_SLUG}"
+    bash -lc "cd $CONTAINER_REPO && set -a && . /qa-out/.qa-sandbox.sh >/dev/null && set +a && export XDG_CONFIG_HOME=/qa-config && node script/qa/ecc-qa/probe.mjs --repo $CONTAINER_REPO --out /qa-out --assert --docker $DOCKER_IMAGE${CASE_SLUG:+ --case $CASE_SLUG}"
   status=$?
 else
   echo "[ecc-qa] running the matrix in a local sandbox"
@@ -150,6 +154,7 @@ else
   . "$SANDBOX_HELPER" >/dev/null
   set +a
   export OMO_ECC_CONFIG_HOME="$CONFIG_ROOT"
+  export XDG_CONFIG_HOME="$CONFIG_ROOT"
   node "$REPO_ROOT/script/qa/ecc-qa/probe.mjs" --repo "$REPO_ROOT" --out "$OUT_DIR" --assert ${CASE_SLUG:+--case $CASE_SLUG}
   status=$?
 fi
