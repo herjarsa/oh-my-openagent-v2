@@ -99,7 +99,7 @@
     "test": "bun test --timeout 20000",
     "changelog:section": "bun script/changelog-section.ts",
     "test:fast": "bun run script/test-fast.ts",
-    "qa:ecc": "bash script/qa/ecc-qa/run.sh",
+    "qa:ecc": "\"C:\\Program Files\\Git\\bin\\bash.exe\" script/qa/ecc-qa/run.sh",
     "build:git-bash-mcp": "bun run --cwd packages/git-bash-mcp build",
     "build:ast-grep-mcp": "bun run --cwd packages/ast-grep-mcp build",
     "build:materialize-frontend": "node script/materialize-shared-upstreams.mjs --strict",
