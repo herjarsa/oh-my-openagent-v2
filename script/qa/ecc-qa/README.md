@@ -4,7 +4,8 @@ Drives a real `opencode serve` session against the plugin built in this tree and
 reports what the vendored ECC surface actually did for each profile
 configuration. It is the reusable form of the "prove live skill plus guard under
 XDG isolation" step of the ECC extraction: a fixed matrix of 14 cases, run as a
-command instead of a throwaway script.
+command instead of a throwaway script. The 14 cases expand to 17 sub-runs,
+because each of the three guard cases also declares a `silent` variant.
 
 ## What it proves
 
@@ -35,6 +36,24 @@ The three guard cases are pairs: the default run proves the guard fires and
 holds the action back, the `silent` variant proves the same action goes through
 once `ecc_profiles` is `[]`. Without the second half, "blocked" could just as
 well mean "the tool never worked".
+
+## Agent-guide mapping (9/7/4/2)
+
+Which agents render the ECC usage note, and what carries it, is pinned by
+`packages/omo-opencode/src/agents/ecc-note-gating.test.ts` rather than by reading
+the prompts. The four counts:
+
+| Count | What it counts | Which |
+| --- | --- | --- |
+| 9 | files that carry or gate the note: 6 agent prompt modules + 2 Sisyphus prompt-plumbing modules + 1 types module | `momus.ts`, `oracle.ts`, `prometheus/system-prompt.ts`, `sisyphus-junior/agent.ts`, `hephaestus/agent.ts`, `atlas/agent.ts`; `sisyphus-dynamic-prompt-sections.ts`, `sisyphus-dynamic-prompt-execution.ts`; `dynamic-agent-prompt-types.ts` |
+| 7 | agents that render it | `sisyphus`, `hephaestus`, `atlas`, `prometheus`, `momus`, `oracle`, `sisyphus-junior` |
+| 4 | agents exposed through the `/agent` list that never render it, because their factories take no ECC input at all | `librarian`, `explore`, `multimodal-looker`, `metis` |
+| 2 | files that reference `eccSkillUsageGuide` by name | `sisyphus-dynamic-prompt-sections.ts`, `sisyphus-dynamic-prompt-execution.ts` |
+
+Of the seven renderers, three (`sisyphus`, `atlas`, `hephaestus`) gate on
+ECC-flagged `availableSkills` and four (`prometheus`, `momus`, `oracle`,
+`sisyphus-junior`) gate on `eccEnabled`. The test proves each direction: give the
+agent ECC input and the note appears, withhold it and the note is gone.
 
 ## Variants
 
@@ -160,12 +179,18 @@ folder.
 ## Requirements
 
 - `dist/index.js` and `node_modules/zod` in the tree (`bun install && bun run build`).
-- `opencode` on PATH whose version is **at least** the `@opencode-ai/plugin`
-  version the package compiles against (see the root `package.json`). A host older
-  than that API wedges while loading *any* plugin: on 1.17.7 a four-line plugin
-  that only logs and returns `{}` already leaves `serve` listening but never
-  answering, at ~900 MB RSS. `run.sh` reads the declared version and fails closed,
-  so this can no longer pass as a product failure.
+- `opencode` on PATH. The matrix names its two hosts explicitly and never blurs
+  them: **OpenCode 2.2.5 (target)** is the host a release is judged on, and
+  **1.17.7 (control)** is the image the ECC extraction was originally QA'd on
+  (`omo-qa-1177`, pinned in `.devcontainer/ecc-qa.Dockerfile`).
+- `run.sh` compares the host it is about to drive against the `@opencode-ai/plugin`
+  version this package compiles against (root `package.json`, currently 1.18.31)
+  and fails closed when the host is older, because such a host wedges while loading
+  *any* plugin: on 1.17.7 a four-line plugin that only logs and returns `{}` leaves
+  `serve` listening but never answering, at ~900 MB RSS. The floor makes a host
+  mismatch a setup failure instead of a product failure. It is not a claim about
+  either named host: a host below the floor has to be reconciled with the pin before
+  it can be driven at all.
 - opencode can install the fake provider's npm runtime into
   `<config home>/opencode/node_modules` on boot (26 packages, ~64 MB, measured in
   a container sandbox). `run.sh` shares one config home
