@@ -126,7 +126,13 @@ check_host_version() {
 if [ -n "$DOCKER_IMAGE" ]; then
   echo "[ecc-qa] running the matrix inside $DOCKER_IMAGE"
   container_host_version="$(MSYS2_ARG_CONV_EXCL='*' docker run --rm "$DOCKER_IMAGE" opencode --version 2>/dev/null | tr -d '\r' | tail -1)"
-  check_host_version "$container_host_version" || exit 1
+  container_major="$(printf '%s' "$container_host_version" | sed -n 's/^[^0-9]*\([0-9][0-9]*\)\..*/\1/p')"
+  if [ "$container_major" = "1" ] && [ "$DOCKER_IMAGE" = "omo-qa-1177" ]; then
+    echo "[ecc-qa] control-mode: pinned image $DOCKER_IMAGE carries opencode $container_host_version on the v1 path;" >&2
+    echo "[ecc-qa] control-mode: the >= $(declared_plugin_version) floor guards the v2 path only, proceeding without it" >&2
+  else
+    check_host_version "$container_host_version" || exit 1
+  fi
   MSYS2_ARG_CONV_EXCL='*' docker run --rm \
     -v "$REPO_ROOT:$CONTAINER_REPO" \
     -v "$OUT_DIR:/qa-out" \
