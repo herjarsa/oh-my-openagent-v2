@@ -445,3 +445,10 @@ The LazyCodex name is inspired by [LazyVim](https://github.com/LazyVim/LazyVim).
 [Indent](https://indentcorp.com), makers of Spray (influencer marketing solution), vovushop (cross-border commerce platform) and vreview (AI commerce review marketing solution). [Google](https://google.com). [Microsoft](https://microsoft.com). [Vercel](https://vercel.com). [ELESTYLE](https://elestyle.jp), makers of elepay (multi-mobile payment gateway) and OneQR (mobile application SaaS for cashless solutions). [Deepgram](https://deepgram.com).
 
 *Special thanks to [@junhoyeo](https://github.com/junhoyeo) for this amazing hero image.*
+
+## Fork branch policy (herjarsa/oh-my-openagent-v2)
+
+The canonical branch of this fork is `chore/fork-npm-publish`: it carries the release line, the weekly sync runbook, and the release tags as ancestors. It is also the repository default branch, so a fresh clone lands on it.
+
+`fork/dev` and `fork/main` are legacy non-canonical refs. They are kept for history only: never rewritten, never deleted, never used as a merge base or release source.
+
