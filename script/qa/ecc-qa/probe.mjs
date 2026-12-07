@@ -16,6 +16,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { servedBodyIdentical } from "./body-identity.mjs"
+import { advertisedToolNames, collectToolResults, planForFlavor } from "./tool-shapes.mjs"
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const args = parseArgs(process.argv.slice(2))
@@ -415,25 +416,6 @@ async function waitForServer(port, child, logPath, logOffset = 0, timeoutMs = RE
   }
 }
 
-function collectToolResults(value, collected = []) {
-  if (Array.isArray(value)) {
-    for (const entry of value) collectToolResults(entry, collected)
-    return collected
-  }
-  if (!value || typeof value !== "object") return collected
-  const tool = typeof value.tool === "string" ? value.tool : undefined
-  const stateOutput = typeof value.state?.output === "string" ? value.state.output : undefined
-  const stateError = typeof value.state?.error === "string" ? value.state.error : undefined
-  const output = stateOutput ?? stateError ?? (typeof value.output === "string" ? value.output : undefined)
-  if (tool && output !== undefined) {
-    const rawInput = value.state?.input ?? value.input
-    const input =
-      rawInput && typeof rawInput === "object" && !Array.isArray(rawInput) ? rawInput : undefined
-    collected.push({ tool, output, status: value.state?.status ?? value.status, input })
-  }
-  for (const entry of Object.values(value)) collectToolResults(entry, collected)
-  return collected
-}
 
 const GUARD_TAGS = [
   "destructive-bash-guard",
@@ -690,7 +672,7 @@ async function runSubRun(variant, index, pluginPath, root) {
 
   const turnMode = variant.plan ? "plan" : (variant.fakeMode ?? "scripted")
   const planPath = variant.plan ? join(OUT, `${subRunLabel}.plan.json`) : null
-  if (planPath !== null) fs.writeFileSync(planPath, `${JSON.stringify(variant.plan, null, 2)}\n`)
+  if (planPath !== null) fs.writeFileSync(planPath, `${JSON.stringify(planForFlavor(variant.plan, HOST.flavor), null, 2)}\n`)
 
   const skillOut = join(root, `${subRunLabel}-skill`)
   const skillPrompt = variant.prompt ?? PROMPT
@@ -724,6 +706,9 @@ async function runSubRun(variant, index, pluginPath, root) {
   const guideAgentNames = guideAgentFacts.map((agent) => String(agent?.name ?? ""))
   const sessionText = JSON.stringify(skillTurn.messages ?? [])
   const skillRequests = capturedRequests(skillOut)
+  // Which tools the host put in front of the model. Empty means the turn could not
+  // call anything at all, which is a different failure from "the tool ran and refused".
+  const advertisedTools = advertisedToolNames(skillRequests)
   const directiveSkills = skillRequests.flatMap((body) => {
     const found = []
     const pattern = /ECC_ROUTE intent=(\S+) skill=(\S+)/g
@@ -784,6 +769,7 @@ async function runSubRun(variant, index, pluginPath, root) {
     agentPromptExposure,
     guideAgentNames,
     toolNames: [...new Set(toolResults.map((result) => result.tool))],
+    advertisedTools,
     guardTags,
     guardWire,
     gitSource: variant.gitSource ?? "real",
