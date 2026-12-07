@@ -3,6 +3,7 @@ import type { Hooks } from "@opencode-ai/plugin"
 import type { Plugin as V2Plugin } from "@opencode/plugin"
 
 // SPIKE-ONLY log. Never console.* (leaks into the TUI).
+import { applyMessageViews, buildMessageViews } from "./hook-bridge-messages"
 import { portLogPath } from "./log"
 
 const SPIKE_LOG = portLogPath()
@@ -25,30 +26,7 @@ function systemTextOf(part: unknown): string | null {
   return rec.text
 }
 
-function v2ContentToV1Parts(content: unknown): unknown[] {
-  if (!Array.isArray(content)) return []
-  const parts: unknown[] = []
-  for (const entry of content) {
-    if (entry === null || typeof entry !== "object") continue
-    const rec = entry as { type?: unknown; text?: unknown }
-    if (rec.type === "text" && typeof rec.text === "string") {
-      parts.push({ type: "text", text: rec.text })
-    }
-  }
-  return parts
-}
 
-function v1PartsToText(parts: unknown): string {
-  if (!Array.isArray(parts)) return ""
-  return parts
-    .map((part) => {
-      if (part === null || typeof part !== "object") return ""
-      const rec = part as { type?: unknown; text?: unknown }
-      return rec.type === "text" && typeof rec.text === "string" ? rec.text : ""
-    })
-    .filter((text) => text.length > 0)
-    .join("\n\n")
-}
 
 function hookFn(hooks: Hooks, key: string): ((input: unknown, output: unknown) => Promise<unknown>) | undefined {
   const value = (hooks as unknown as Record<string, unknown>)[key]
@@ -99,43 +77,21 @@ export async function bridgeTransforms(
         }
         if (v1Msg !== undefined) {
           try {
-            const view = e.messages.map((message) => ({
-              info: {
-                sessionID: e.sessionID,
-                role: (message as { role?: unknown }).role ?? "user",
-              },
-              parts: v2ContentToV1Parts((message as { content?: unknown }).content),
-            }))
-            const baseLen = view.length
-            await v1Msg({} as never, { messages: view } as never)
-            // V1 message transforms mostly EDIT the messages they are given — the
-            // ECC intent router appends its directive to the last user message —
-            // and only some push new ones. Applying just the appended tail threw
-            // every edit away: the router reported a rewrite and the model never
-            // saw a directive. Write edited parts back in place, then append.
-            for (let index = 0; index < baseLen; index++) {
-              const edited = (view[index] as { parts?: unknown }).parts
-              const editedText = v1PartsToText(edited)
-              if (editedText.length === 0) continue
-              const original = v1PartsToText(
-                v2ContentToV1Parts((e.messages[index] as { content?: unknown }).content),
-              )
-              if (editedText === original) continue
-              e.messages[index] = {
-                ...(e.messages[index] as Record<string, unknown>),
-                content: [{ type: "text", text: editedText }],
-              } as never
-              spikeLog("v2_bridge_messages_edited", { index })
-            }
-            for (let index = baseLen; index < view.length; index++) {
-              const added = view[index] as { parts?: unknown; info?: { role?: unknown } }
-              const text = v1PartsToText(added.parts)
-              if (text.length > 0) {
-                const role = typeof added.info?.role === "string" ? added.info.role : "assistant"
-                e.messages.push({ role, content: [{ type: "text", text }] } as never)
-                spikeLog("v2_bridge_messages_appended", { role })
-              }
-            }
+            // V1 message transforms receive live { info, parts } entries and EDIT
+            // them in place; the ECC intent router appends its ECC_ROUTE directive
+            // to the last user message that way. Project the V2 transcript into
+            // that shape (ids included: the router bails without one) and write
+            // the result back onto the V2 content, non-text parts intact.
+            const { views, bindings } = buildMessageViews(e.sessionID as string, e.messages as never[])
+            await v1Msg({} as never, { messages: views } as never)
+            const outcome = applyMessageViews(e.messages as never[], views, bindings)
+            const routed = views.some((view) => view.parts.some((part) => part.text.includes("ECC_ROUTE")))
+            spikeLog("v2_bridge_context_ran", {
+              messages: bindings.length,
+              edited: outcome.edited,
+              added: outcome.added,
+              routeMarker: routed,
+            })
           } catch (error: unknown) {
             spikeLog("v2_bridge_messages_failed", { message: error instanceof Error ? error.message : String(error) })
           }
