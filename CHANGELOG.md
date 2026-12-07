@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.11] - 2026-12-07
+
+Fixes the automatic promote for the timing it was written against. `verify-artifact-and-promote-latest` runs immediately after the publish job, and the registry needs a moment before a just-published version resolves; packing too early failed with `ETARGET` and read exactly like a broken artifact. It now polls `npm view <pkg>@<version>` until the version resolves, then packs, installs, asserts the installed version, runs the installed bin, and only then moves `latest`.
+
+0.5.10 published under `ecc-next` and its promote job failed on that race, which is why `latest` did not move with it. This release carries the fix and is the first one to travel the whole path unattended.
+
+
 ## [0.5.10] - 2026-12-07
 
 `latest` now always follows the newest published version. A `v2-*` tag push publishes under `ecc-next` and the same workflow run then verifies the registry tarball, asserts the installed package version, runs the installed bin, and only then moves `latest` to that version, polling until the lagging dist-tag cache agrees. The manual `promote` dispatch stays available as remediation for a failed automatic job. Publishing still names its dist-tag explicitly; nothing resolves an implicit `latest`. The weekly runbook moves to v1.8.0: the D2 hold is retired, section 5C asserts the automatic promote instead of dispatching it, 0C.3 additionally requires the new job to exist, and the `Blob-SHA` pin is recomputed so an unpinned edit cannot run.

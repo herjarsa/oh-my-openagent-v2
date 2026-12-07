@@ -196,6 +196,17 @@ jobs:
         run: |
           set -euo pipefail
           PKG=@herjarsa/oh-my-openagent-v2
+          # The publish job and this job run back to back, and the registry needs
+          # a moment before a just-published version resolves. Poll first: packing
+          # too early fails with ETARGET and looks like a broken artifact.
+          RESOLVED=""
+          for i in $(seq 1 30); do
+            RESOLVED=$(npm view "$PKG@$VERSION" version 2>/dev/null || true)
+            if [ "$RESOLVED" = "$VERSION" ]; then break; fi
+            echo "attempt $i: $VERSION not resolvable yet (got '${RESOLVED:-<empty>}'), waiting 10s..."
+            sleep 10
+          done
+          [ "$RESOLVED" = "$VERSION" ] || { echo "::error::$PKG@$VERSION never resolved on the registry"; exit 1; }
           WORK="$(mktemp -d)"
           npm pack "$PKG@$VERSION" --pack-destination "$WORK" >/dev/null
           TARBALL="$(ls "$WORK"/*.tgz | head -1)"
