@@ -1,7 +1,7 @@
-# upstream-weekly-sync - semantic full-repo run prompt, Version: 1.8.0
+# upstream-weekly-sync - semantic full-repo run prompt, Version: 1.8.1
 
-> Version: 1.8.0 (2026-12-07) | canonical train: `chore/fork-npm-publish` (the fork's principal branch, carrying the highest published `v2-*` release; never a pinned SHA)
-> Blob-SHA: 96b09ff1af98d63e4ab413caecd69b8e63415aa0
+> Version: 1.8.1 (2026-12-07) | canonical train: `chore/fork-npm-publish` (the fork's principal branch, carrying the highest published `v2-*` release; never a pinned SHA)
+> Blob-SHA: 0916d09e53b0c80417e9f219bd028efcf010508b
 > | upstream: remote `upstream` = `code-yeongyu/oh-my-openagent` (added by 0 when missing), branch `dev` (fetch `upstream dev --tags`)
 > | fork remote: `fork` = `herjarsa/oh-my-openagent-v2` (added by 0 when missing); every push targets it
 > | fork: `herjarsa/oh-my-openagent-v2`, remote `fork`
@@ -21,6 +21,7 @@
 > v1.6.0 re-anchors the run to the live OpenCode 2 line: the canonical train `main`, the upstream remote's `dev` branch as the only upstream, runtime scope limited to the OpenCode plugin tree (inherited Senpi fixtures are not runtime), CI baselines observed live instead of hardcoded, gates produced BY the run under `.omo/gates/`, new 0C ANCHOR GUARDS (runbook pin, version floor, promote job) fail-closed, and the schedule-pin contract documented in section 7.
 > v1.7.0 re-anchors the run to the principal branch: the canonical train is `chore/fork-npm-publish`, the run fetches `origin/dev` alongside `upstream dev` and records it, the tracked marker carries `ecc_main_sha`/`ecc_version` so the ECC leg is idempotent, and a self-hash blob pin (`Blob-SHA`, asserted by 0C.1) joins the version pin. Retires `gates-spec.md`, `RETENTION.md`, `create-sync-pr.ps1`/`create-sync-pr.sh` (owner decision D4).
 > v1.8.0 (owner decision 2026-12-07): `latest` ALWAYS follows the newest published version. A `v2-*` tag push publishes under `ecc-next` and the same workflow then runs `verify-artifact-and-promote-latest` (tarball installs, bin reports the version) before moving `latest` to it. Section 5C ASSERTS that automatic promote instead of dispatching it, and the D2 hold is retired: a manual `promote` dispatch is remediation for a failed automatic job only. The publish gate (momus + oracle) still decides WHETHER a tag is pushed.
+> v1.8.1 changes only 5C timing: the automatic promote can need up to 25 minutes because npm answers "published" before the version is readable, so P4 polls for that long instead of five minutes. No rule is added or removed.
 
 Executable runbook starts below the line. When invoked via the schedule pointer, read THIS FILE from the worktree - do not rely on a pasted copy. Follow sections in order.
 Abort rules override everything: on abort, stop, record `marker.json` in the evidence dir with a `status` from the section 4 vocabulary, keep evidence, do NOT tag/publish/merge. Every abort path below writes that marker before stopping.
@@ -216,7 +217,7 @@ $pinVersion = "<pin-version>"
 $pinBase    = "<pin-base>"
 $pinPath    = "<pin-path>"
 
-$expected = "1.8.0"
+$expected = "1.8.1"
 $runbookPath = ".github/upstream-sync/run-prompt.md"
 $m = Select-String -Path $runbookPath -Pattern '^> Version: ([0-9]+\.[0-9]+\.[0-9]+)' | Select-Object -First 1
 $headerVersion = if ($m) { $m.Matches[0].Groups[1].Value } else { "" }
@@ -227,7 +228,7 @@ if (-not $pinOk) {
   $found = "pin=$pinVersion base=$pinBase path=$pinPath header=$headerVersion"
   Write-Json "$evidenceDir/marker.json" @{
     runDate = $runDate; originDevSha = $shaNow; status = "aborted-version-mismatch";
-    expected = "1.8.0"; found = $found
+    expected = "1.8.1"; found = $found
   }
   throw "ABORT aborted-version-mismatch ($found)"
 }
@@ -245,14 +246,14 @@ if ([string]::IsNullOrEmpty($blobExpected) -or ($blobActual -ne $blobExpected)) 
   $blobFound = "blob expected=$blobExpected actual=$blobActual"
   Write-Json "$evidenceDir/marker.json" @{
     runDate = $runDate; originDevSha = $shaNow; status = "aborted-version-mismatch";
-    expected = "1.8.0"; found = $blobFound
+    expected = "1.8.1"; found = $blobFound
   }
   throw "ABORT aborted-version-mismatch ($blobFound)"
 }
 ```
 
 The marker for this abort is exactly `{"status": "aborted-version-mismatch", "expected":
-"1.8.0", "found": "<actual>"}` (the run record also carries `runDate` and `originDevSha`).
+"1.8.1", "found": "<actual>"}` (the run record also carries `runDate` and `originDevSha`).
 A pointer pin and a file header that disagree means the schedule is running a procedure the
 file does not describe. Stopping is the only safe outcome. A recomputed blob that disagrees
 with the `Blob-SHA` header aborts the same way: the file on disk is not the pinned procedure.
@@ -318,7 +319,7 @@ $hasAutoPromote = (Test-Path $wfPath) -and [bool](Select-String -Path $wfPath -P
 if (-not $hasAutoPromote) {
   Write-Json "$evidenceDir/marker.json" @{
     runDate = $runDate; originDevSha = $shaNow; status = "aborted-workflow-mismatch";
-    expected = "1.8.0"; found = "no automatic latest promote job in $wfPath"
+    expected = "1.8.1"; found = "no automatic latest promote job in $wfPath"
   }
   throw "ABORT aborted-workflow-mismatch (no verify-artifact-and-promote-latest job in $wfPath)"
 }
@@ -488,7 +489,7 @@ ECC leg's recorded SHA and version (null until the first successful ECC evaluati
   "prevSha": "<previous tracked marker SHA or null>",
   "status": "success|success-empty|aborted-fetch|aborted-regression|aborted-marker-missing|aborted-version-mismatch|aborted-anchor-mismatch|aborted-workflow-mismatch|aborted-ci-unfixable",
   "anchor": {
-    "pin": "1.8.0",
+    "pin": "1.8.1",
     "localVersion": "<package.json version>",
     "registryFloor": "<max(latest, ecc-next)>",
     "promoteJob": true
@@ -761,11 +762,14 @@ P4. The tag push ALREADY promoted `latest` (job `verify-artifact-and-promote-lat
     the same workflow run as the publish). ASSERT it landed instead of dispatching:
 
     ```powershell
+    # npm answers "published" before the version is even readable, and the
+    # observed window runs from a couple of minutes past twenty, so this waits
+    # up to 25 minutes rather than the five it used to.
     $promoted = ""
-    for ($i = 0; $i -lt 20; $i++) {
+    for ($i = 0; $i -lt 75; $i++) {
       $promoted = "$(npm view '@herjarsa/oh-my-openagent-v2' dist-tags.latest 2>$null)".Trim()
       if ($promoted -eq $NEXT) { break }
-      Start-Sleep -Seconds 15
+      Start-Sleep -Seconds 20
     }
     if ($promoted -ne $NEXT) { throw "ABORT promote (latest=$promoted, want $NEXT)" }
     ```
@@ -811,7 +815,7 @@ as promote authorization (different decision, different artifact).
 - [ ] `dist/index.js` and `dist/index.d.ts` exist; `assets/oh-my-opencode.schema.json` and
       `assets/omo.schema.json` are unchanged (`git diff --exit-code` EXIT 0).
 - [ ] Anchor guards passed: pin, version floor and promote job. `marker.json` carries the
-      `anchor` block with `pin: "1.8.0"`, the local version, the registry floor and
+      `anchor` block with `pin: "1.8.1"`, the local version, the registry floor and
       `promoteJob: true`.
 - [ ] `.omo/gates/momus-publish.json` and `.omo/gates/oracle-publish.json` exist with
       `verdict` as the strict boolean `true`, non-empty `reasons` and `inputs`; the validator
@@ -839,7 +843,7 @@ as promote authorization (different decision, different artifact).
 The scheduled task holds a pinned POINTER, not a copy of this procedure. The pin carries
 exactly three values:
 
-- `version`: the runbook version string, today `1.8.0`.
+- `version`: the runbook version string, today `1.8.1`.
 - `base_branch`: `chore/fork-npm-publish`.
 - `runbook_path`: `.github/upstream-sync/run-prompt.md`.
 
