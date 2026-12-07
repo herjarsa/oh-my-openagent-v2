@@ -162,6 +162,19 @@ async function bridgeServerEvents(
     spikeLog("v2_bridge_event_loop_ended", { message: error instanceof Error ? error.message : String(error) })
   }
 }
+/**
+ * The V1 after-hooks append their notice to a plain output string. A v2 tool
+ * result carries content parts, so a bare string replacement is dropped by the
+ * host: keep the parts and add the notice as one more text part.
+ */
+function withAppendedText(result: unknown, text: string): unknown {
+  if (result !== null && typeof result === "object" && Array.isArray((result as { content?: unknown }).content)) {
+    const content = (result as { content: unknown[] }).content
+    return { ...(result as Record<string, unknown>), content: [...content, { type: "text", text }] }
+  }
+  return text
+}
+
 async function bridgeToolHooks(ctx: V2Context, hooks: Hooks, registrations: V2Registration[]): Promise<void> {
   const v1Before = hooks["tool.execute.before"]
   if (v1Before !== undefined) {
@@ -216,7 +229,7 @@ async function bridgeToolHooks(ctx: V2Context, hooks: Hooks, registrations: V2Re
             // The event is a union of the completed and error branches, and the
             // host types the completed result as Tool.Result; the V1 hooks speak
             // plain text, so the rewrite is attached as the result value.
-            ;(e as { result: unknown }).result = outputView.output
+            ;(e as { result: unknown }).result = withAppendedText(e.result, outputView.output)
             spikeLog("v2_bridge_after_rewrote", { tool: view.tool })
           }
         } catch (error: unknown) {

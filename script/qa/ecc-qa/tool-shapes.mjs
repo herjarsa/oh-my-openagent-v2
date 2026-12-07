@@ -19,6 +19,9 @@ export const V2_TOOL_ARGUMENT_RENAMES = {
   // Proven on @opencode/cli@2.2.5: the host rejected { filePath } with
   // "- path: Missing key" and accepted { path }.
   write: { filePath: "path" },
+  // Same host rename, same evidence: the config-protection silent variant shows
+  // the edit never applied because the host rejected the v1 argument name.
+  edit: { filePath: "path" },
 }
 
 function toolNameOf(value) {
