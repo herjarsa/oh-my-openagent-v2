@@ -1,6 +1,7 @@
 import * as fs from "node:fs"
 import type { Hooks } from "@opencode-ai/plugin"
 import type { Plugin as V2Plugin } from "@opencode/plugin"
+import { eccAgentsRootPath } from "@oh-my-opencode/skills-loader-core/opencode-skill-loader/loader"
 import { loadPluginConfig } from "../plugin-config"
 import { createPluginModule } from "../testing/create-plugin-module"
 import { applyChatMessageView, buildChatMessageView } from "./hook-bridge-chat"
@@ -11,6 +12,7 @@ import { registerBuiltinMcps } from "./mcp-bridge-register"
 import { registerV1Tools } from "./tool-bridge-register"
 import { createBuiltinAgents } from "../agents/builtin-agents"
 import { hasEccProfiles } from "../agents/ecc-skill-usage-guide"
+import { collectEccAgentDrafts } from "./ecc-agents"
 import { translateAgentConfigToV2Draft, translateAgentToV2Draft } from "./translate-agent"
 import { buildV1Input, v2LocationDirectory } from "./v1-input"
 import { createV1ClientAdapter } from "./v1-client"
@@ -254,6 +256,7 @@ export function createV2SpikeSetup(): V2Plugin.Plugin {
         agents?: Record<string, unknown>
         categories?: Record<string, never>
         disabled_agents?: string[]
+        claude_code?: { anthropic_provider?: string }
         disabled_skills?: string[]
         disabled_tools?: string[]
         disabled_mcps?: string[]
@@ -412,6 +415,43 @@ export function createV2SpikeSetup(): V2Plugin.Plugin {
         }
       } catch (error: unknown) {
         spikeLog("v2_agents_factory_failed", { message: error instanceof Error ? error.message : String(error) })
+      }
+
+      // The vendored ECC agent pack is loaded by `loadAgentSources` inside the V1
+      // `config` hook, which the v2 adapter never runs. That left 2.x serving the
+      // core agents and none of the ECC ones (eccAgents: 0 against the 1.17.7
+      // control's 70). Register the same pack here, through the same loader and
+      // the same translation the builtin agents already use.
+      try {
+        const eccPlan = collectEccAgentDrafts({
+          directory: eccEnabled ? eccAgentsRootPath() : undefined,
+          disabledAgents: rootConfig.disabled_agents ?? [],
+          anthropicProvider: rootConfig.claude_code?.anthropic_provider,
+        })
+        if (eccPlan.drafts.length > 0) {
+          await ctx.agent.transform((editor) => {
+            for (const { id: eccId, draft } of eccPlan.drafts) {
+              try {
+                applyDraft(editor as never, eccId, draft as never)
+              } catch (error: unknown) {
+                spikeLog("v2_ecc_agent_failed", {
+                  id: eccId,
+                  message: error instanceof Error ? error.message : String(error),
+                })
+              }
+            }
+          })
+        }
+        spikeLog("v2_ecc_agents_upserted", {
+          count: eccPlan.drafts.length,
+          discovered: eccPlan.discovered,
+          skipped: eccPlan.skipped.length,
+          eccEnabled,
+        })
+      } catch (error: unknown) {
+        spikeLog("v2_ecc_agents_failed", {
+          message: error instanceof Error ? error.message : String(error),
+        })
       }
 
       // Fallback: sisyphus-only override translation (Phase 1 path).
