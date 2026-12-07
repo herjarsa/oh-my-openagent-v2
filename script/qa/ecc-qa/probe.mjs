@@ -645,6 +645,9 @@ async function runSubRun(variant, index, pluginPath, root) {
     }
   }
 
+  const spikeLogPath = join(tmpdir(), "omo-v2-port.log")
+  const spikeOffset = fs.existsSync(spikeLogPath) ? fs.statSync(spikeLogPath).size : 0
+
   const baseUrl = `http://127.0.0.1:${serverPort}`
   if (server === null || started === null || !started.ready) {
     return {
@@ -683,6 +686,27 @@ async function runSubRun(variant, index, pluginPath, root) {
     planPath === null ? {} : { FAKE_PLAN_FILE: planPath },
   )
   const skillTurn = await driveTurn(baseUrl, skillPrompt, variant.timeoutMs ?? 120_000)
+  // What the adapter itself recorded while this sub-run booted: which bridges
+  // registered, which were absent, and what threw. Without it a silent bridge is
+  // indistinguishable from a hook that never matched.
+  const pluginEvents = (() => {
+    if (!fs.existsSync(spikeLogPath)) return []
+    const size = fs.statSync(spikeLogPath).size
+    if (size <= spikeOffset) return []
+    const text = fs.readFileSync(spikeLogPath).subarray(spikeOffset).toString("utf8")
+    const events = []
+    for (const line of text.split("\n")) {
+      if (line.trim().length === 0) continue
+      try {
+        const parsed = JSON.parse(line)
+        if (typeof parsed?.event === "string") events.push(parsed)
+      } catch {
+        // A torn line is not worth failing a case over.
+      }
+    }
+    return events
+  })()
+
   const toolResults = collectToolResults(skillTurn.messages ?? [])
   const skillResults = toolResults.filter((result) => result.tool === "skill")
   const bashResults = toolResults.filter((result) => result.tool === "bash")
@@ -769,6 +793,7 @@ async function runSubRun(variant, index, pluginPath, root) {
     agentPromptExposure,
     guideAgentNames,
     toolNames: [...new Set(toolResults.map((result) => result.tool))],
+    pluginEvents,
     advertisedTools,
     guardTags,
     guardWire,

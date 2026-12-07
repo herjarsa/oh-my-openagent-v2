@@ -30,6 +30,14 @@ function toolNameOf(value) {
 
 function outputOf(value) {
   const state = value.state
+  // v2 reports a successful tool as content parts, not a single output string.
+  if (Array.isArray(state?.content)) {
+    const text = state.content
+      .map((part) => (typeof part?.text === "string" ? part.text : ""))
+      .filter((part) => part.length > 0)
+      .join("\n")
+    if (text.length > 0) return text
+  }
   if (typeof state?.output === "string") return state.output
   if (typeof state?.error === "string") return state.error
   // v2 error is an object: { type: "tool.execution", message: "..." }

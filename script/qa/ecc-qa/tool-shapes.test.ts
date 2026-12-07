@@ -59,6 +59,34 @@ describe("collectToolResults", () => {
       expect(results[0]?.input).toEqual({ filePath: "SCRATCH.md", content: "scratch note\n" })
     })
 
+    test("#when the host reports the result as content parts #then the text is the output", () => {
+      // given: the shape a 2.2.5 host returned for a successful write
+      const messages = [
+        {
+          content: [
+            {
+              type: "tool",
+              name: "write",
+              executed: false,
+              state: {
+                status: "completed",
+                input: { path: "SCRATCH.md", content: "scratch note\n" },
+                content: [{ type: "text", text: "Created file successfully: SCRATCH.md" }],
+              },
+            },
+          ],
+        },
+      ]
+
+      // when
+      const results = collectToolResults(messages)
+
+      // then
+      expect(results).toHaveLength(1)
+      expect(results[0]?.tool).toBe("write")
+      expect(results[0]?.output).toBe("Created file successfully: SCRATCH.md")
+    })
+
     test("#when the tool completed #then its output is collected", () => {
       // given
       const messages = [
