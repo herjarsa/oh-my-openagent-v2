@@ -185,7 +185,12 @@ function materializePlugin(root, flavor) {
   const shim =
     flavor === "v2" ? 'export { default } from "./index.js"\n' : 'export { omoPlugin } from "./index.js"\n'
   fs.writeFileSync(join(pluginDirectory, "plugin.mjs"), shim)
-  return join(pluginDirectory, "plugin.mjs")
+  // A v2 host loads a plugin by DIRECTORY. Pointed at a file it rejects the
+  // entry ("configured plugin path must be a directory"), never runs setup and
+  // serves only the built-in agents, which reads exactly like a host defect.
+  // Proven on @opencode/cli@2.2.5: file entry -> no setup_start; directory ->
+  // setup_start, 8 agents upserted, ready. v1 keeps the file entry it was QA'd on.
+  return flavor === "v2" ? pluginDirectory : join(pluginDirectory, "plugin.mjs")
 }
 
 // opencode installs the fake provider's npm runtime (26 packages, ~64 MB) into

@@ -11,8 +11,9 @@ name: ECC QA (2.2.5 host)
 # (genuine host defect -> D2 dossier, never weakened checks).
 
 on:
+  pull_request:
   push:
-    branches: [tmp/wavec-todo10]
+    branches: [chore/fork-npm-publish]
   workflow_dispatch:
 
 concurrency:
