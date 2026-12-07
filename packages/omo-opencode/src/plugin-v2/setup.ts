@@ -10,6 +10,7 @@ import { applyChatParamsView, buildChatHeadersView, buildChatParamsView } from "
 import { bridgeTransforms } from "./hook-bridge-transforms"
 import { registerBuiltinMcps } from "./mcp-bridge-register"
 import { registerV1Tools } from "./tool-bridge-register"
+import { v1ToolView } from "./tool-view"
 import { createBuiltinAgents } from "../agents/builtin-agents"
 import { hasEccProfiles } from "../agents/ecc-skill-usage-guide"
 import { collectEccAgentDrafts } from "./ecc-agents"
@@ -166,16 +167,20 @@ async function bridgeToolHooks(ctx: V2Context, hooks: Hooks, registrations: V2Re
   if (v1Before !== undefined) {
     registrations.push(
       await ctx.tool.hook("execute.before", async (e) => {
+        // A V1 guard was written against the V1 surface: it hooks `bash` and reads
+        // `filePath`. A v2 host calls the same tools `shell` and `path`, so the hook
+        // gets the V1 view or it never matches and stays silent.
+        const view = v1ToolView(e.tool, e.input)
         const outputView = {
           get args(): unknown {
-            return e.input
+            return view.input
           },
           set args(value: unknown) {
             e.input = value
           },
         }
         try {
-          await v1Before({ tool: e.tool, sessionID: e.sessionID, callID: e.id } as never, outputView as never)
+          await v1Before({ tool: view.tool, sessionID: e.sessionID, callID: e.id } as never, outputView as never)
         } catch (error: unknown) {
           // Intentional rethrow: V1 semantics treat a before-hook throw as
           // "block the tool call".
@@ -198,8 +203,9 @@ async function bridgeToolHooks(ctx: V2Context, hooks: Hooks, registrations: V2Re
           metadata: e,
         }
         try {
+          const view = v1ToolView(e.tool, e.input)
           await v1After(
-            { tool: e.tool, sessionID: e.sessionID, callID: e.id, args: e.input } as never,
+            { tool: view.tool, sessionID: e.sessionID, callID: e.id, args: view.input } as never,
             outputView as never,
           )
         } catch (error: unknown) {
