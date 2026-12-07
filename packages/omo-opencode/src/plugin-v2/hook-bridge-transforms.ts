@@ -108,10 +108,32 @@ export async function bridgeTransforms(
             }))
             const baseLen = view.length
             await v1Msg({} as never, { messages: view } as never)
+            // V1 message transforms mostly EDIT the messages they are given — the
+            // ECC intent router appends its directive to the last user message —
+            // and only some push new ones. Applying just the appended tail threw
+            // every edit away: the router reported a rewrite and the model never
+            // saw a directive. Write edited parts back in place, then append.
+            for (let index = 0; index < baseLen; index++) {
+              const edited = (view[index] as { parts?: unknown }).parts
+              const editedText = v1PartsToText(edited)
+              if (editedText.length === 0) continue
+              const original = v1PartsToText(
+                v2ContentToV1Parts((e.messages[index] as { content?: unknown }).content),
+              )
+              if (editedText === original) continue
+              e.messages[index] = {
+                ...(e.messages[index] as Record<string, unknown>),
+                content: [{ type: "text", text: editedText }],
+              } as never
+              spikeLog("v2_bridge_messages_edited", { index })
+            }
             for (let index = baseLen; index < view.length; index++) {
-              const text = v1PartsToText((view[index] as { parts?: unknown }).parts)
+              const added = view[index] as { parts?: unknown; info?: { role?: unknown } }
+              const text = v1PartsToText(added.parts)
               if (text.length > 0) {
-                e.messages.push({ role: "assistant", content: [{ type: "text", text }] } as never)
+                const role = typeof added.info?.role === "string" ? added.info.role : "assistant"
+                e.messages.push({ role, content: [{ type: "text", text }] } as never)
+                spikeLog("v2_bridge_messages_appended", { role })
               }
             }
           } catch (error: unknown) {
