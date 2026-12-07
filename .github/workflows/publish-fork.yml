@@ -200,11 +200,13 @@ jobs:
           # a moment before a just-published version resolves. Poll first: packing
           # too early fails with ETARGET and looks like a broken artifact.
           RESOLVED=""
-          for i in $(seq 1 30); do
+          # npm answers "published" before the version is readable; observed windows
+          # run from a couple of minutes to well past 20, so this waits up to 25.
+          for i in $(seq 1 75); do
             RESOLVED=$(npm view "$PKG@$VERSION" version 2>/dev/null || true)
             if [ "$RESOLVED" = "$VERSION" ]; then break; fi
-            echo "attempt $i: $VERSION not resolvable yet (got '${RESOLVED:-<empty>}'), waiting 10s..."
-            sleep 10
+            echo "attempt $i/75: $VERSION not resolvable yet (got '${RESOLVED:-<empty>}'), waiting 20s..."
+            sleep 20
           done
           [ "$RESOLVED" = "$VERSION" ] || { echo "::error::$PKG@$VERSION never resolved on the registry"; exit 1; }
           WORK="$(mktemp -d)"
