@@ -202,12 +202,23 @@ async function bridgeToolHooks(ctx: V2Context, hooks: Hooks, registrations: V2Re
           output: e.status === "completed" ? safeStringify(e.result) : "",
           metadata: e,
         }
+        const outputBefore = outputView.output
         try {
           const view = v1ToolView(e.tool, e.input)
           await v1After(
             { tool: view.tool, sessionID: e.sessionID, callID: e.id, args: view.input } as never,
             outputView as never,
           )
+          // A V1 after-hook appends to the tool output in place (the doc-file
+          // warning does exactly that). Computed and dropped is the same as never
+          // having run, so hand the rewrite back to the host.
+          if (outputView.output !== outputBefore && e.status === "completed") {
+            // The event is a union of the completed and error branches, and the
+            // host types the completed result as Tool.Result; the V1 hooks speak
+            // plain text, so the rewrite is attached as the result value.
+            ;(e as { result: unknown }).result = outputView.output
+            spikeLog("v2_bridge_after_rewrote", { tool: view.tool })
+          }
         } catch (error: unknown) {
           // V1 after-hooks catch internally; guard anyway so a regression can
           // never break tool-result delivery.

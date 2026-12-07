@@ -24,6 +24,8 @@ export type V2ToolDefinition = {
   description: string
   input: V2JsonSchema
   execute: (input: Record<string, unknown>, context: unknown) => Promise<unknown>
+  /** Host tool options. `codemode: false` keeps the tool callable by name. */
+  options?: { codemode?: boolean; namespace?: string }
 }
 
 export type V2ToolEditorLike = {
@@ -161,6 +163,11 @@ export function registerV1Tools(
           ? ((definition as { description?: string }).description as string)
           : name,
         input,
+        // These were native tools on V1. A v2 host defaults plugin tools into
+        // Code Mode, where the model can only reach them through `execute`, so
+        // `skill` was advertised nowhere and every skill case failed on a call
+        // the host answered with "No tool named skill".
+        options: { codemode: false },
         execute: async (input: Record<string, unknown>, context: unknown) => {
           const rec = (context !== null && typeof context === "object" ? context : {}) as Record<string, unknown>
           const identity: V1AskIdentity = {
