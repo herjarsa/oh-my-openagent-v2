@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-07
+
+The ECC surface runs on OpenCode 2.x. #36 closes on evidence rather than on intent: the matrix against `@opencode/cli@2.2.5` went from 0 of 14 cases to 14 of 14 (run 47894876597, head 89a988b066, all four shards green), and the 1.17.7 control leg is unchanged. `agents=86 eccAgents=70` matches the control, the `ecc_profiles: []` off switch drops it to `16 / 0`, all four guards fire on the wire, and `skill` resolves with a body byte-identical to its ECC source.
+
+Eight defects stood between the port and that result, and each one hid the next. The adapter registered only `createBuiltinAgents()`, so the vendored pack never reached the host; `collectEccAgentDrafts` now runs the same loader the v1 hook uses, honours `disabled_agents`, and translates through the existing agent translator. The guards matched on v1 tool names and arguments while 2.2.5 calls `shell` with `path`, so renderer-side maps give them the surface they were written for. The after-hook computed its notice and discarded the view that carried it. Our own tools stayed in Code Mode and were never advertised, which is why a model could not call `skill` at all; they register with `codemode: false`. The QA harness read only v1 message shapes, which is what let the other four stay invisible for five iterations.
+
+The intent router needed the last two. The messages bridge built a v1 view, ran the transform, and read back only the entries pushed past the original length, discarding every in-place edit, and the router injects by editing the last user message. Fixing that exposed the real blocker: the synthesized `info` carried no `id`, and `createEccIntentRouterHook` returns early when `info.id` is not a non-empty string, so the router matched `tdd-workflow` and threw the result away one line before injecting it. `hook-bridge-messages.ts` preserves the V2 id or synthesizes one, exposes only text parts with their content indices, writes edits back onto those parts, and leaves `tool-call`, `tool-result` and `media` parts untouched. The previous write-back flattened a whole message's content into a single text part on any edit, which would have destroyed the tool parts of any turn past its first model call; the artifact shows the fix holding on a three-message turn with a real tool call in it.
+
+Tests: `tool-shapes` (11), `tool-view`, `ecc-agents` (6) and `hook-bridge-messages` (11, driving the real router through the bridge with no mocks, including the disallowed-skill case and two passes leaving exactly one directive).
+
 ## [0.5.11] - 2026-12-07
 
 Fixes the automatic promote for the timing it was written against. `verify-artifact-and-promote-latest` runs immediately after the publish job, and the registry needs a moment before a just-published version resolves; packing too early failed with `ETARGET` and read exactly like a broken artifact. It now polls `npm view <pkg>@<version>` until the version resolves, then packs, installs, asserts the installed version, runs the installed bin, and only then moves `latest`.
