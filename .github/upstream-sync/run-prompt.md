@@ -1,12 +1,12 @@
-# upstream-weekly-sync - semantic full-repo run prompt, Version: 1.7.0
+# upstream-weekly-sync - semantic full-repo run prompt, Version: 1.8.0
 
-> Version: 1.7.0 (2026-12-06) | canonical train: `chore/fork-npm-publish` (the fork's principal branch, carrying the highest published `v2-*` release; never a pinned SHA)
-> Blob-SHA: 7351bbb2fecfa0011b9f0b1e1297088ab4b7ff85
+> Version: 1.8.0 (2026-12-07) | canonical train: `chore/fork-npm-publish` (the fork's principal branch, carrying the highest published `v2-*` release; never a pinned SHA)
+> Blob-SHA: 96b09ff1af98d63e4ab413caecd69b8e63415aa0
 > | upstream: remote `upstream` = `code-yeongyu/oh-my-openagent` (added by 0 when missing), branch `dev` (fetch `upstream dev --tags`)
 > | fork remote: `fork` = `herjarsa/oh-my-openagent-v2` (added by 0 when missing); every push targets it
 > | fork: `herjarsa/oh-my-openagent-v2`, remote `fork`
 > | package: `@herjarsa/oh-my-openagent-v2` | publish: `.github/workflows/publish-fork.yml` on a `v2-*` tag push, dist-tag `ecc-next`, GitHub OIDC, never implicit `latest`
-> | promote: same workflow, `workflow_dispatch` with `promote_tag`; the ONLY path that moves `latest`
+> | promote: `.github/workflows/publish-fork.yml` job `verify-artifact-and-promote-latest` on a `v2-*` tag push: verifies the registry tarball, then moves `latest`; a `workflow_dispatch` with `promote_tag` is remediation only
 > | ECC upstream: `affaan-m/ECC`, branch `main` | content roots: `packages/shared-skills/ecc-{skills,agents,commands,rules}` -> `dist/ecc-*`
 > | strategy: `FORK-STRATEGY.md` (soft-fork, cherry-pick selective, never full merge) | repo rules: `AGENTS.md`
 > | this file is the ONLY versioned artifact of the weekly run. Evidence goes to `.omo/evidence/<YYYYMMDD>-upstream-weekly-sync/` (local, never committed).
@@ -20,6 +20,7 @@
 > v1.5.1 changes NOTHING normative: same rules as v1.5.0, version bumped because the scheduled task now holds a PINNED POINTER to this file (not a pasted copy). To change behavior, bump this version AND the pin. If invoked with a mismatched pin, ABORT with status `aborted-version-mismatch`.
 > v1.6.0 re-anchors the run to the live OpenCode 2 line: the canonical train `main`, the upstream remote's `dev` branch as the only upstream, runtime scope limited to the OpenCode plugin tree (inherited Senpi fixtures are not runtime), CI baselines observed live instead of hardcoded, gates produced BY the run under `.omo/gates/`, new 0C ANCHOR GUARDS (runbook pin, version floor, promote job) fail-closed, and the schedule-pin contract documented in section 7.
 > v1.7.0 re-anchors the run to the principal branch: the canonical train is `chore/fork-npm-publish`, the run fetches `origin/dev` alongside `upstream dev` and records it, the tracked marker carries `ecc_main_sha`/`ecc_version` so the ECC leg is idempotent, and a self-hash blob pin (`Blob-SHA`, asserted by 0C.1) joins the version pin. Retires `gates-spec.md`, `RETENTION.md`, `create-sync-pr.ps1`/`create-sync-pr.sh` (owner decision D4).
+> v1.8.0 (owner decision 2026-12-07): `latest` ALWAYS follows the newest published version. A `v2-*` tag push publishes under `ecc-next` and the same workflow then runs `verify-artifact-and-promote-latest` (tarball installs, bin reports the version) before moving `latest` to it. Section 5C ASSERTS that automatic promote instead of dispatching it, and the D2 hold is retired: a manual `promote` dispatch is remediation for a failed automatic job only. The publish gate (momus + oracle) still decides WHETHER a tag is pushed.
 
 Executable runbook starts below the line. When invoked via the schedule pointer, read THIS FILE from the worktree - do not rely on a pasted copy. Follow sections in order.
 Abort rules override everything: on abort, stop, record `marker.json` in the evidence dir with a `status` from the section 4 vocabulary, keep evidence, do NOT tag/publish/merge. Every abort path below writes that marker before stopping.
@@ -215,7 +216,7 @@ $pinVersion = "<pin-version>"
 $pinBase    = "<pin-base>"
 $pinPath    = "<pin-path>"
 
-$expected = "1.7.0"
+$expected = "1.8.0"
 $runbookPath = ".github/upstream-sync/run-prompt.md"
 $m = Select-String -Path $runbookPath -Pattern '^> Version: ([0-9]+\.[0-9]+\.[0-9]+)' | Select-Object -First 1
 $headerVersion = if ($m) { $m.Matches[0].Groups[1].Value } else { "" }
@@ -226,7 +227,7 @@ if (-not $pinOk) {
   $found = "pin=$pinVersion base=$pinBase path=$pinPath header=$headerVersion"
   Write-Json "$evidenceDir/marker.json" @{
     runDate = $runDate; originDevSha = $shaNow; status = "aborted-version-mismatch";
-    expected = "1.7.0"; found = $found
+    expected = "1.8.0"; found = $found
   }
   throw "ABORT aborted-version-mismatch ($found)"
 }
@@ -244,14 +245,14 @@ if ([string]::IsNullOrEmpty($blobExpected) -or ($blobActual -ne $blobExpected)) 
   $blobFound = "blob expected=$blobExpected actual=$blobActual"
   Write-Json "$evidenceDir/marker.json" @{
     runDate = $runDate; originDevSha = $shaNow; status = "aborted-version-mismatch";
-    expected = "1.7.0"; found = $blobFound
+    expected = "1.8.0"; found = $blobFound
   }
   throw "ABORT aborted-version-mismatch ($blobFound)"
 }
 ```
 
 The marker for this abort is exactly `{"status": "aborted-version-mismatch", "expected":
-"1.7.0", "found": "<actual>"}` (the run record also carries `runDate` and `originDevSha`).
+"1.8.0", "found": "<actual>"}` (the run record also carries `runDate` and `originDevSha`).
 A pointer pin and a file header that disagree means the schedule is running a procedure the
 file does not describe. Stopping is the only safe outcome. A recomputed blob that disagrees
 with the `Blob-SHA` header aborts the same way: the file on disk is not the pinned procedure.
@@ -313,6 +314,14 @@ never edit `package.json` downward, never publish from a lagging train.
 ```powershell
 $wfPath = ".github/workflows/publish-fork.yml"
 $hasPromoteJob = (Test-Path $wfPath) -and [bool](Select-String -Path $wfPath -Pattern '^\s*promote:\s*$' -Quiet)
+$hasAutoPromote = (Test-Path $wfPath) -and [bool](Select-String -Path $wfPath -Pattern '^\s*verify-artifact-and-promote-latest:\s*$' -Quiet)
+if (-not $hasAutoPromote) {
+  Write-Json "$evidenceDir/marker.json" @{
+    runDate = $runDate; originDevSha = $shaNow; status = "aborted-workflow-mismatch";
+    expected = "1.8.0"; found = "no automatic latest promote job in $wfPath"
+  }
+  throw "ABORT aborted-workflow-mismatch (no verify-artifact-and-promote-latest job in $wfPath)"
+}
 if (-not $hasPromoteJob) {
   Write-Json "$evidenceDir/marker.json" @{
     runDate = $runDate; originDevSha = $shaNow; status = "aborted-workflow-mismatch"
@@ -326,7 +335,7 @@ unrunnable and would strand a freshly published `ecc-next` version with no promo
 run must not publish into that state. If the train predates the promote job, bring the train
 forward to the highest published `v2-*` tag content and rerun. Never bypass by deleting this
 guard or by hand-running `npm dist-tag add`.
-> D2 HOLD (2026-12-06, upstream anomalyco/opencode#68786): the 2.2.5 host does not register file-plugin agents, so `latest` stays at 0.5.8 for this train. Weekly runs MUST NOT execute section 5C: after a green 5B publish, assert the polled `latest` still equals its pre-run value and record the hold. The 5C promote path reactivates only on a row-17 activation proof. This narrows what 5C may do; it weakens no fail-closed guard.
+> LATEST POLICY (2026-12-07, retires the D2 hold): `latest` ALWAYS follows the newest published version. A `v2-*` tag push publishes under `ecc-next`, and the same workflow then runs `verify-artifact-and-promote-latest`, which proves the registry tarball installs and its bin reports the version BEFORE moving `latest` to it. Section 5C therefore ASSERTS the automatic promote instead of dispatching it; a manual `promote` dispatch is remediation only, when the automatic job failed. The publish gate (momus + oracle) still decides WHETHER a tag is pushed. This narrows what 5C may do; it weakens no fail-closed guard.
 
 ## 0B) ECC-FETCH (second source - aborts ONLY the ECC leg)
 
@@ -479,7 +488,7 @@ ECC leg's recorded SHA and version (null until the first successful ECC evaluati
   "prevSha": "<previous tracked marker SHA or null>",
   "status": "success|success-empty|aborted-fetch|aborted-regression|aborted-marker-missing|aborted-version-mismatch|aborted-anchor-mismatch|aborted-workflow-mismatch|aborted-ci-unfixable",
   "anchor": {
-    "pin": "1.7.0",
+    "pin": "1.8.0",
     "localVersion": "<package.json version>",
     "registryFloor": "<max(latest, ecc-next)>",
     "promoteJob": true
@@ -687,7 +696,7 @@ Strict order, no skipping, no reordering:
 
 ABORT the chain at the first failing step; record the reason in the marker.
 
-FORBIDDEN in this chain: moving `latest` (5C only, owner-approved), `npm publish` by hand,
+FORBIDDEN in this chain: moving `latest` BY HAND (the tag-push job `verify-artifact-and-promote-latest` owns it; a manual `npm dist-tag add` is), `npm publish` by hand,
 `npm dist-tag add` by hand, force-pushing, pushing more than the train branch and the one tag.
 
 ## 5C) AUTO-PROMOTE (latest - fix loop until DOUBLE PASS, publish, then promote)
@@ -748,8 +757,22 @@ P2. Published-artifact verification against the registry tarball (never local `d
 P3. Pre-promote re-confirm: BOTH reviewers re-sign with the published evidence (tarball
     shasum, `ecc-next == <NEXT>`, pre-move `latest`, monotonicity). Same loop, same cap, same
     R3 rules. A BLOCK here means a NEW version cycle; never force the tag.
-P4. Dispatch the `promote` job in `.github/workflows/publish-fork.yml` with
-    `version=<NEXT>`, `promote_tag=latest`, `promote_cleanup=false` (no cleanup):
+P4. The tag push ALREADY promoted `latest` (job `verify-artifact-and-promote-latest` runs in
+    the same workflow run as the publish). ASSERT it landed instead of dispatching:
+
+    ```powershell
+    $promoted = ""
+    for ($i = 0; $i -lt 20; $i++) {
+      $promoted = "$(npm view '@herjarsa/oh-my-openagent-v2' dist-tags.latest 2>$null)".Trim()
+      if ($promoted -eq $NEXT) { break }
+      Start-Sleep -Seconds 15
+    }
+    if ($promoted -ne $NEXT) { throw "ABORT promote (latest=$promoted, want $NEXT)" }
+    ```
+
+    A failed automatic promote is RECOVERABLE and is the only case that dispatches the manual
+    `promote` job; record the automatic job's failure first, then remediate with
+    `version=<NEXT>`, `promote_tag=latest`, `promote_cleanup=false`:
 
     ```powershell
     gh workflow run publish-fork.yml --ref chore/fork-npm-publish -f version=$NEXT -f promote_tag=latest -f promote_cleanup=false
@@ -762,6 +785,7 @@ P4. Dispatch the `promote` job in `.github/workflows/publish-fork.yml` with
     ```
 
     Watch to success; any job failure -> record and stop.
+
 P5. Lag-aware assert `dist-tags.latest == <NEXT>` AND the unpinned `npm view version ==
     <NEXT>`. Record `promote: "ran <NEXT>, latest <prev> -> <NEXT>"`,
     `promoteGates: {"momus": true, "oracle": true}` with the verdict paths, and
@@ -787,7 +811,7 @@ as promote authorization (different decision, different artifact).
 - [ ] `dist/index.js` and `dist/index.d.ts` exist; `assets/oh-my-opencode.schema.json` and
       `assets/omo.schema.json` are unchanged (`git diff --exit-code` EXIT 0).
 - [ ] Anchor guards passed: pin, version floor and promote job. `marker.json` carries the
-      `anchor` block with `pin: "1.7.0"`, the local version, the registry floor and
+      `anchor` block with `pin: "1.8.0"`, the local version, the registry floor and
       `promoteJob: true`.
 - [ ] `.omo/gates/momus-publish.json` and `.omo/gates/oracle-publish.json` exist with
       `verdict` as the strict boolean `true`, non-empty `reasons` and `inputs`; the validator
@@ -815,7 +839,7 @@ as promote authorization (different decision, different artifact).
 The scheduled task holds a pinned POINTER, not a copy of this procedure. The pin carries
 exactly three values:
 
-- `version`: the runbook version string, today `1.7.0`.
+- `version`: the runbook version string, today `1.8.0`.
 - `base_branch`: `chore/fork-npm-publish`.
 - `runbook_path`: `.github/upstream-sync/run-prompt.md`.
 

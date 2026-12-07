@@ -162,6 +162,84 @@ jobs:
             echo "Published \`@herjarsa/oh-my-openagent-v2\` from \`${GITHUB_REF_NAME}\` under dist-tag \`${DIST_TAG}\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # latest ALWAYS follows the newest published version (owner decision
+  # 2026-12-07): a `v2-*` tag push publishes under `ecc-next` and this job then
+  # moves `latest` to that same version, after proving the registry tarball
+  # installs and its bin runs. The publish gate (momus + oracle in the weekly
+  # runbook) still decides WHETHER a tag is pushed; this job makes the tag push
+  # authoritative for `latest`, so the registry can never strand a newer release
+  # behind an older `latest`.
+  verify-artifact-and-promote-latest:
+    needs: publish
+    if: >-
+      github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/tags/v2-') &&
+      !cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: "https://registry.npmjs.org"
+      - name: Resolve version from the tag
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v2-}"
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::tag $GITHUB_REF_NAME does not carry an X.Y.Z version"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "promoting $VERSION to latest after verifying the published artifact"
+      - name: Verify the published artifact installs and its bin runs
+        run: |
+          set -euo pipefail
+          PKG=@herjarsa/oh-my-openagent-v2
+          WORK="$(mktemp -d)"
+          npm pack "$PKG@$VERSION" --pack-destination "$WORK" >/dev/null
+          TARBALL="$(ls "$WORK"/*.tgz | head -1)"
+          mkdir -p "$WORK/app"
+          cd "$WORK/app"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund "$TARBALL" >/dev/null
+          node -e 'const p = require("./node_modules/@herjarsa/oh-my-openagent-v2/package.json"); if (p.version !== process.env.VERSION) { console.error("version mismatch:", p.version, "!=", process.env.VERSION); process.exit(1); } console.log("installed", p.name, p.version);'
+          ./node_modules/.bin/oh-my-openagent-v2 --version
+      - name: Record dist-tags before
+        run: npm dist-tags ls @herjarsa/oh-my-openagent-v2
+      - name: Move latest (OIDC, hand-minted)
+        run: |
+          set -euo pipefail
+          unset NODE_AUTH_TOKEN
+          NPM_TOKEN="$(node script/ci-mint-npm-oidc-token.mjs)"
+          echo "::add-mask::$NPM_TOKEN"
+          userconfig="$(mktemp)"
+          trap "rm -f $userconfig" EXIT
+          printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$userconfig"
+          npm --userconfig "$userconfig" dist-tag add "@herjarsa/oh-my-openagent-v2@$VERSION" latest
+      - name: Assert latest
+        run: |
+          set -euo pipefail
+          # The registry serves dist-tag reads from a lagging cache: poll until
+          # the move is visible, exactly like the manual promote job does.
+          GOT=""
+          for i in $(seq 1 20); do
+            GOT=$(npm view @herjarsa/oh-my-openagent-v2 "dist-tags.latest" 2>/dev/null || true)
+            if [ "$GOT" = "$VERSION" ]; then break; fi
+            echo "attempt $i: got '${GOT:-<empty>}', waiting 15s..."
+            sleep 15
+          done
+          echo "latest -> $GOT"
+          [ "$GOT" = "$VERSION" ] || { echo "::error::promote failed: latest=$GOT, want $VERSION"; exit 1; }
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo '## latest follows the published version'
+            echo ''
+            echo "Moved \`latest\` to \`$VERSION\` after verifying the registry tarball installs and its bin runs."
+          } >> "$GITHUB_STEP_SUMMARY"
+
   promote:
     if: github.event_name == 'workflow_dispatch' && inputs.promote_tag != ''
     runs-on: ubuntu-latest
