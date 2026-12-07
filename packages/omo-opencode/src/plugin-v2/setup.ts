@@ -60,7 +60,17 @@ async function bridgeChatMessage(ctx: V2Context, hooks: Hooks, registrations: V2
         const { input, output } = buildChatMessageView({ sessionID: e.sessionID, prompt: e.prompt })
         await handler(input as never, output as never)
         if (applyChatMessageView(prompt, before, output)) {
-          spikeLog("v2_bridge_chat_rewrote", { sessionID: e.sessionID })
+          // The leg reported "chat rewrote" and still no ECC_ROUTE marker in the
+          // request the model received. Record what the rewrite actually carried,
+          // so the next artifact says whether the bridge wrote the directive and
+          // the host dropped it, or the rewrite was some other prompt.
+          const rewritten = typeof prompt.text === "string" ? prompt.text : ""
+          spikeLog("v2_bridge_chat_rewrote", {
+            sessionID: e.sessionID,
+            routeMarker: rewritten.includes("ECC_ROUTE"),
+            lengthBefore: before.length,
+            lengthAfter: rewritten.length,
+          })
         }
       } catch (error: unknown) {
         // Never break prompt admission because of governance injection.
