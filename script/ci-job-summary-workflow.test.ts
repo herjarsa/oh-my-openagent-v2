@@ -44,11 +44,12 @@ const workflowExpectations = [
   { path: ".github/workflows/cla.yml", jobs: ["cla"] },
   { path: ".github/workflows/compiled-worker.yml", jobs: ["relocated-worker"] },
   { path: ".github/workflows/ecc-qa.yml", jobs: ["ecc-qa"] },
+  { path: ".github/workflows/ecc-qa-v2.yml", jobs: ["ecc-qa-v2"] },
   { path: ".github/workflows/bot-merge.yml", jobs: ["merge"] },
   { path: ".github/workflows/lint-workflows.yml", jobs: ["actionlint"] },
   { path: ".github/workflows/npm-dist-tag-rollback.yml", jobs: ["retag"] },
   { path: ".github/workflows/package-labels.yml", jobs: ["ensure-labels", "label-pull-request", "label-issue"] },
-  { path: ".github/workflows/publish-fork.yml", jobs: ["publish", "promote"] },
+  { path: ".github/workflows/publish-fork.yml", jobs: ["publish", "verify-artifact-and-promote-latest", "promote"] },
   { path: ".github/workflows/publish-platform.yml", jobs: ["build", "publish", "smoke-linux-arm64"] },
   {
     path: ".github/workflows/review-claims.yml",
