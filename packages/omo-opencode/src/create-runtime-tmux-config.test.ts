@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -31,6 +31,7 @@ describe("createRuntimeTmuxConfig", () => {
           format: "esm",
         })
         expect(build.success).toBe(true)
+        writeFileSync(join(outdir, "package.json"), JSON.stringify({ type: "module" }))
 
         const result = spawnSync(Bun.which("node") ?? "node", [
           "--input-type=module",

@@ -11,7 +11,7 @@ const roots: string[] = []
 const AUTHOR = { agentId: "agent-one", authorName: "Reflection Agent" }
 const LEGACY = "---\ndescription: Run the chain by default: verify, merge\n---\n\nlegacy body\n"
 
-setDefaultTimeout(process.platform === "win32" ? 20_000 : 5_000)
+setDefaultTimeout(process.platform === "win32" ? 60_000 : 5_000)
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })))

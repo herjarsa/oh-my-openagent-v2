@@ -28,6 +28,7 @@ type ModuleMockLifecycleOptions = {
   resolveSpecifier?: (specifier: string, callerUrl: string) => string
   loadOriginalModule?: (specifier: string, callerUrl: string) => ModuleLoadResult
   shouldPreserveActiveMocksOnRestore?: () => boolean
+  replayUnpreservedSnapshotsOnGlobalRestore?: boolean
   registerGlobalRestore?: boolean
 }
 
@@ -148,6 +149,8 @@ export function installModuleMockLifecycle(
   const shouldPreserveActiveMocksOnRestore = options.shouldPreserveActiveMocksOnRestore ?? (() => {
     return new Error().stack?.includes("/test-setup.ts") ?? false
   })
+  const replayUnpreservedSnapshotsOnGlobalRestore =
+    options.replayUnpreservedSnapshotsOnGlobalRestore === true
   const preserveOwners = new Set<string>()
   let handledPreserveCleanup = false
 
@@ -211,7 +214,7 @@ export function installModuleMockLifecycle(
     // after message-builder. Files that need their own module mocks across their
     // tests call preserveModuleMocksForTestFile instead.
     for (const snapshot of snapshotsToReplay) {
-      if (snapshot.restoreSpecifier.startsWith("node:")) {
+      if (replayUnpreservedSnapshotsOnGlobalRestore || snapshot.restoreSpecifier.startsWith("node:")) {
         delegateModule(snapshot.restoreSpecifier, snapshot.restoreFactory)
       }
     }

@@ -1,5 +1,6 @@
 import { existsSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 
 import { WORKSPACE_MARKERS } from "./workspace-markers.js";
 
@@ -10,12 +11,20 @@ export function findWorkspaceRootOutsideContext(directory: string): string {
 	return realpathSync(nearestExistingAncestor(directory));
 }
 
+function samePath(left: string, right: string): boolean {
+	return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
 function nearestMarkedAncestor(directory: string): string | undefined {
-	let current = directory;
+	let current = resolve(directory);
+	const tempRoot = resolve(tmpdir());
 	for (;;) {
 		if (existsSync(current) && WORKSPACE_MARKERS.some((marker) => existsSync(join(current, marker)))) {
 			return realpathSync(current);
 		}
+		// Markers above the OS temp root (a stray package.json in the user profile, for
+		// example) are not the workspace for a temp file; stop instead of escaping upward.
+		if (samePath(current, tempRoot)) return undefined;
 		const parent = dirname(current);
 		if (parent === current) return undefined;
 		current = parent;

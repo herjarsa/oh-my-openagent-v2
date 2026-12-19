@@ -13,6 +13,9 @@ import { releaseAllPromptAsyncReservationsForTesting } from "./packages/omo-open
 import { resetLiveServerRouteForTesting } from "./packages/omo-opencode/src/shared/live-server-route"
 import { installModuleMockLifecycle } from "./packages/omo-opencode/src/testing/module-mock-lifecycle"
 import { ensureVendoredLspDaemonBuilt } from "./script/ensure-vendored-lsp-daemon"
+// Capture the real account home before this preload overrides HOME/USERPROFILE for hermetic tests:
+// omo-config-core bounds project-config walks at the account home captured when its loader loads.
+import "./packages/omo-config-core/src/loader/paths"
 
 // Installer/doctor integration tests need the vendored lsp-daemon dist that CI builds
 // out-of-band before `bun test`; mirror that here so fresh clones/worktrees pass too.
@@ -49,10 +52,15 @@ process.env.HOME = HERMETIC_HOME
 process.env.USERPROFILE = HERMETIC_HOME
 process.env.OMO_RESULT_PERSISTENCE_ROOT = join(HERMETIC_HOME, "delegations")
 delete process.env.OPENCODE_SERVER_PASSWORD
+// Ambient opt-outs (set by the host agent) must not decide telemetry tests' env matrix.
+delete process.env.DO_NOT_TRACK
 
 let isGlobalMockCleanup = false
 const { restoreModuleMocks } = installModuleMockLifecycle(mock, {
   shouldPreserveActiveMocksOnRestore: () => isGlobalMockCleanup,
+  // Bun only reverts top-level mock.module entries for a file-scoped afterEach; a preload
+  // afterEach must replay the original exports itself or the mock leaks into later files.
+  replayUnpreservedSnapshotsOnGlobalRestore: true,
   registerGlobalRestore: true,
 })
 let environmentSnapshot: NodeJS.ProcessEnv = { ...process.env }

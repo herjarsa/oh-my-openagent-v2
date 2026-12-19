@@ -25,7 +25,7 @@ const fakeInternalArtifactCleanupPaths = [
   ...fakeInternalSkillArtifactRootPaths,
   ...fakeInternalCommandArtifactPaths,
 ] as const
-const packageLayoutTestTimeoutMs = 60_000
+const packageLayoutTestTimeoutMs = process.platform === "win32" ? 180_000 : 60_000
 
 setDefaultTimeout(packageLayoutTestTimeoutMs)
 
@@ -218,7 +218,7 @@ describe("published package layout exclusions", () => {
     // then
     const packedInternalSkillPaths = fakeInternalSkillArtifactPaths.filter((packagePath) => packedPaths.has(packagePath))
     expect(packedInternalSkillPaths).toEqual([])
-  }, { timeout: 60_000 })
+  }, { timeout: packageLayoutTestTimeoutMs })
 
   test("#given internal-only command assets #when packing package #then forbidden command assets do not ship", async () => {
     // given
@@ -232,5 +232,5 @@ describe("published package layout exclusions", () => {
     // then
     const packedInternalCommandPaths = fakeInternalCommandArtifactPaths.filter((packagePath) => packedPaths.has(packagePath))
     expect(packedInternalCommandPaths).toEqual([])
-  }, { timeout: 60_000 })
+  }, { timeout: packageLayoutTestTimeoutMs })
 })

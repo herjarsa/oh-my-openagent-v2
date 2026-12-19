@@ -53,7 +53,7 @@ export async function loadSkillsFromDir(options: {
       isMarkdownFile(entry)
   )
 
-  for (const entry of directories) {
+  const loadDirectoryEntry = async (entry: Dirent): Promise<LoadedSkill[]> => {
     const entryPath = join(options.skillsDir, entry.name)
     const resolvedPath = await resolveSymlinkAsync(entryPath)
     const dirName = entry.name
@@ -67,10 +67,7 @@ export async function loadSkillsFromDir(options: {
         scope: options.scope,
         namePrefix,
       })
-      if (skill && !skillMap.has(skill.name)) {
-        skillMap.set(skill.name, skill)
-      }
-      continue
+      return skill ? [skill] : []
     }
 
     const namedSkillMdPath = join(resolvedPath, `${dirName}.md`)
@@ -82,39 +79,46 @@ export async function loadSkillsFromDir(options: {
         scope: options.scope,
         namePrefix,
       })
-      if (skill && !skillMap.has(skill.name)) {
-        skillMap.set(skill.name, skill)
-      }
-      continue
+      return skill ? [skill] : []
     }
 
     if (depth < maxDepth) {
       const newPrefix = namePrefix ? `${namePrefix}/${dirName}` : dirName
-      const nestedSkills = await loadSkillsFromDir({
+      return loadSkillsFromDir({
         skillsDir: resolvedPath,
         scope: options.scope,
         namePrefix: newPrefix,
         depth: depth + 1,
         maxDepth,
       })
-      for (const nestedSkill of nestedSkills) {
-        if (!skillMap.has(nestedSkill.name)) {
-          skillMap.set(nestedSkill.name, nestedSkill)
-        }
-      }
     }
+
+    return []
   }
 
-  for (const entry of files) {
+  const loadFileEntry = async (entry: Dirent): Promise<LoadedSkill | null> => {
     const entryPath = join(options.skillsDir, entry.name)
     const baseName = inferSkillNameFromFileName(entryPath)
-    const skill = await loadSkillFromPath({
+    return loadSkillFromPath({
       skillPath: entryPath,
       resolvedPath: options.skillsDir,
       defaultName: baseName,
       scope: options.scope,
       namePrefix,
     })
+  }
+
+  const directorySkills = await Promise.all(directories.map(loadDirectoryEntry))
+  for (const nestedSkills of directorySkills) {
+    for (const nestedSkill of nestedSkills) {
+      if (!skillMap.has(nestedSkill.name)) {
+        skillMap.set(nestedSkill.name, nestedSkill)
+      }
+    }
+  }
+
+  const fileSkills = await Promise.all(files.map(loadFileEntry))
+  for (const skill of fileSkills) {
     if (skill && !skillMap.has(skill.name)) {
       skillMap.set(skill.name, skill)
     }

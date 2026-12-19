@@ -8,7 +8,7 @@ import { describeDirtyMarkdownEncodingIssues } from "./porcelain"
 import { GitPathStateStore } from "./path-state"
 import { authorFlags, commandError, normalizePathspecs, normalizeSeedPath } from "./repo-arguments"
 import { parseLogOutput, parseNulPaths } from "./repo-log"
-import { assertNoUnrelatedChanges } from "./repo-status"
+import { assertNoUnrelatedChanges, porcelainTouchesPaths } from "./repo-status"
 import { withSerializedGitWorktreeMutation } from "./worktree-mutation-queue"
 import type {
   GitCommitAuthor,
@@ -112,8 +112,11 @@ export class GitMemoryRepo {
     await this.hookInstaller(this.dir)
     const normalized = normalizePathspecs(paths)
     if (normalized.length === 0) throw new NoEffectiveChangesError(normalized)
-    await assertNoUnrelatedChanges(this.dir, normalized, () => this.status())
-    if (!(await this.hasPathChanges(normalized))) throw new NoEffectiveChangesError(normalized)
+    // One porcelain read proves both that nothing unrelated is dirty and that one of the
+    // staged paths actually changed; a second scoped `git status` per commit is an extra process.
+    const porcelain = await this.status()
+    await assertNoUnrelatedChanges(this.dir, normalized, () => Promise.resolve(porcelain))
+    if (!porcelainTouchesPaths(porcelain, normalized)) throw new NoEffectiveChangesError(normalized)
     return this.commitStaged(reason, author)
   }
 

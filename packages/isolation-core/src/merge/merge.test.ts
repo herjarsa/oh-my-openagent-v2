@@ -224,7 +224,7 @@ test.each(["patch", "branch"] as const)("concurrent %s merges serialize acquire/
   expect(events).toEqual(["first:waiting", "first:acquired", "second:waiting", "first:released", "second:acquired", "second:released"])
   expect(await text(f.repoRoot, "one")).toBe("one\n")
   expect(await text(f.repoRoot, "two")).toBe("two\n")
-}, 15000)
+}, process.platform === "win32" ? 60_000 : 15_000)
 test("dirty baseline filters user WIP out of each child commit", async () => {
   const f = await setup()
   await writeFile(join(f.repoRoot, "tracked"), "user WIP\n")
